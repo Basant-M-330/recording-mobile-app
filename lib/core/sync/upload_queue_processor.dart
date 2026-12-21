@@ -92,6 +92,7 @@ class UploadQueueProcessor {
       );
 
       await _uploadApi.completeUpload(audioId: uploadUrl.audioId);
+      await _db.recordingsDao.setAudioId(id: recording.id, audioId: uploadUrl.audioId);
 
       await _db.uploadQueueDao.markUploaded(entry.id);
     } catch (e) {

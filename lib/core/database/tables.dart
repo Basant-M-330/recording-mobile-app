@@ -33,6 +33,7 @@ class LocalRecordings extends Table {
   IntColumn get fileSizeBytes => integer().nullable()();
   DateTimeColumn get createdAt => dateTime()();
   DateTimeColumn get finalizedAt => dateTime().nullable()();
+  TextColumn get audioId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

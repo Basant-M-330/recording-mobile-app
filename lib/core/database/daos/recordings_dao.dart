@@ -27,6 +27,10 @@ class RecordingsDao extends DatabaseAccessor<AppDatabase> with _$RecordingsDaoMi
     );
   }
 
+  Future<void> setAudioId({required String id, required String audioId}) =>
+      (update(localRecordings)..where((t) => t.id.equals(id)))
+          .write(LocalRecordingsCompanion(audioId: Value(audioId)));
+
   Future<LocalRecording?> getById(String id) =>
       (select(localRecordings)..where((t) => t.id.equals(id))).getSingleOrNull();
 

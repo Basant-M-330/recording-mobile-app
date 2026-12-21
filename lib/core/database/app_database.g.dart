@@ -512,6 +512,17 @@ class $LocalRecordingsTable extends LocalRecordings
     type: DriftSqlType.dateTime,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _audioIdMeta = const VerificationMeta(
+    'audioId',
+  );
+  @override
+  late final GeneratedColumn<String> audioId = GeneratedColumn<String>(
+    'audio_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -522,6 +533,7 @@ class $LocalRecordingsTable extends LocalRecordings
     fileSizeBytes,
     createdAt,
     finalizedAt,
+    audioId,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -594,6 +606,12 @@ class $LocalRecordingsTable extends LocalRecordings
         ),
       );
     }
+    if (data.containsKey('audio_id')) {
+      context.handle(
+        _audioIdMeta,
+        audioId.isAcceptableOrUnknown(data['audio_id']!, _audioIdMeta),
+      );
+    }
     return context;
   }
 
@@ -635,6 +653,10 @@ class $LocalRecordingsTable extends LocalRecordings
         DriftSqlType.dateTime,
         data['${effectivePrefix}finalized_at'],
       ),
+      audioId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}audio_id'],
+      ),
     );
   }
 
@@ -653,6 +675,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
   final int? fileSizeBytes;
   final DateTime createdAt;
   final DateTime? finalizedAt;
+  final String? audioId;
   const LocalRecording({
     required this.id,
     required this.meetingId,
@@ -662,6 +685,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
     this.fileSizeBytes,
     required this.createdAt,
     this.finalizedAt,
+    this.audioId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -679,6 +703,9 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
     map['created_at'] = Variable<DateTime>(createdAt);
     if (!nullToAbsent || finalizedAt != null) {
       map['finalized_at'] = Variable<DateTime>(finalizedAt);
+    }
+    if (!nullToAbsent || audioId != null) {
+      map['audio_id'] = Variable<String>(audioId);
     }
     return map;
   }
@@ -699,6 +726,9 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
       finalizedAt: finalizedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(finalizedAt),
+      audioId: audioId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(audioId),
     );
   }
 
@@ -716,6 +746,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
       fileSizeBytes: serializer.fromJson<int?>(json['fileSizeBytes']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       finalizedAt: serializer.fromJson<DateTime?>(json['finalizedAt']),
+      audioId: serializer.fromJson<String?>(json['audioId']),
     );
   }
   @override
@@ -730,6 +761,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
       'fileSizeBytes': serializer.toJson<int?>(fileSizeBytes),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'finalizedAt': serializer.toJson<DateTime?>(finalizedAt),
+      'audioId': serializer.toJson<String?>(audioId),
     };
   }
 
@@ -742,6 +774,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
     Value<int?> fileSizeBytes = const Value.absent(),
     DateTime? createdAt,
     Value<DateTime?> finalizedAt = const Value.absent(),
+    Value<String?> audioId = const Value.absent(),
   }) => LocalRecording(
     id: id ?? this.id,
     meetingId: meetingId ?? this.meetingId,
@@ -753,6 +786,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
         : this.fileSizeBytes,
     createdAt: createdAt ?? this.createdAt,
     finalizedAt: finalizedAt.present ? finalizedAt.value : this.finalizedAt,
+    audioId: audioId.present ? audioId.value : this.audioId,
   );
   LocalRecording copyWithCompanion(LocalRecordingsCompanion data) {
     return LocalRecording(
@@ -770,6 +804,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
       finalizedAt: data.finalizedAt.present
           ? data.finalizedAt.value
           : this.finalizedAt,
+      audioId: data.audioId.present ? data.audioId.value : this.audioId,
     );
   }
 
@@ -783,7 +818,8 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
           ..write('durationMs: $durationMs, ')
           ..write('fileSizeBytes: $fileSizeBytes, ')
           ..write('createdAt: $createdAt, ')
-          ..write('finalizedAt: $finalizedAt')
+          ..write('finalizedAt: $finalizedAt, ')
+          ..write('audioId: $audioId')
           ..write(')'))
         .toString();
   }
@@ -798,6 +834,7 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
     fileSizeBytes,
     createdAt,
     finalizedAt,
+    audioId,
   );
   @override
   bool operator ==(Object other) =>
@@ -810,7 +847,8 @@ class LocalRecording extends DataClass implements Insertable<LocalRecording> {
           other.durationMs == this.durationMs &&
           other.fileSizeBytes == this.fileSizeBytes &&
           other.createdAt == this.createdAt &&
-          other.finalizedAt == this.finalizedAt);
+          other.finalizedAt == this.finalizedAt &&
+          other.audioId == this.audioId);
 }
 
 class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
@@ -822,6 +860,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
   final Value<int?> fileSizeBytes;
   final Value<DateTime> createdAt;
   final Value<DateTime?> finalizedAt;
+  final Value<String?> audioId;
   final Value<int> rowid;
   const LocalRecordingsCompanion({
     this.id = const Value.absent(),
@@ -832,6 +871,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
     this.fileSizeBytes = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.finalizedAt = const Value.absent(),
+    this.audioId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalRecordingsCompanion.insert({
@@ -843,6 +883,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
     this.fileSizeBytes = const Value.absent(),
     required DateTime createdAt,
     this.finalizedAt = const Value.absent(),
+    this.audioId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        meetingId = Value(meetingId),
@@ -857,6 +898,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
     Expression<int>? fileSizeBytes,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? finalizedAt,
+    Expression<String>? audioId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -868,6 +910,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
       if (fileSizeBytes != null) 'file_size_bytes': fileSizeBytes,
       if (createdAt != null) 'created_at': createdAt,
       if (finalizedAt != null) 'finalized_at': finalizedAt,
+      if (audioId != null) 'audio_id': audioId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -881,6 +924,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
     Value<int?>? fileSizeBytes,
     Value<DateTime>? createdAt,
     Value<DateTime?>? finalizedAt,
+    Value<String?>? audioId,
     Value<int>? rowid,
   }) {
     return LocalRecordingsCompanion(
@@ -892,6 +936,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
       fileSizeBytes: fileSizeBytes ?? this.fileSizeBytes,
       createdAt: createdAt ?? this.createdAt,
       finalizedAt: finalizedAt ?? this.finalizedAt,
+      audioId: audioId ?? this.audioId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -923,6 +968,9 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
     if (finalizedAt.present) {
       map['finalized_at'] = Variable<DateTime>(finalizedAt.value);
     }
+    if (audioId.present) {
+      map['audio_id'] = Variable<String>(audioId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -940,6 +988,7 @@ class LocalRecordingsCompanion extends UpdateCompanion<LocalRecording> {
           ..write('fileSizeBytes: $fileSizeBytes, ')
           ..write('createdAt: $createdAt, ')
           ..write('finalizedAt: $finalizedAt, ')
+          ..write('audioId: $audioId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2190,6 +2239,7 @@ typedef $$LocalRecordingsTableCreateCompanionBuilder =
       Value<int?> fileSizeBytes,
       required DateTime createdAt,
       Value<DateTime?> finalizedAt,
+      Value<String?> audioId,
       Value<int> rowid,
     });
 typedef $$LocalRecordingsTableUpdateCompanionBuilder =
@@ -2202,6 +2252,7 @@ typedef $$LocalRecordingsTableUpdateCompanionBuilder =
       Value<int?> fileSizeBytes,
       Value<DateTime> createdAt,
       Value<DateTime?> finalizedAt,
+      Value<String?> audioId,
       Value<int> rowid,
     });
 
@@ -2302,6 +2353,11 @@ class $$LocalRecordingsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get audioId => $composableBuilder(
+    column: $table.audioId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$LocalMeetingsTableFilterComposer get meetingId {
     final $$LocalMeetingsTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -2395,6 +2451,11 @@ class $$LocalRecordingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get audioId => $composableBuilder(
+    column: $table.audioId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$LocalMeetingsTableOrderingComposer get meetingId {
     final $$LocalMeetingsTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -2454,6 +2515,9 @@ class $$LocalRecordingsTableAnnotationComposer
     column: $table.finalizedAt,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get audioId =>
+      $composableBuilder(column: $table.audioId, builder: (column) => column);
 
   $$LocalMeetingsTableAnnotationComposer get meetingId {
     final $$LocalMeetingsTableAnnotationComposer composer = $composerBuilder(
@@ -2543,6 +2607,7 @@ class $$LocalRecordingsTableTableManager
                 Value<int?> fileSizeBytes = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime?> finalizedAt = const Value.absent(),
+                Value<String?> audioId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalRecordingsCompanion(
                 id: id,
@@ -2553,6 +2618,7 @@ class $$LocalRecordingsTableTableManager
                 fileSizeBytes: fileSizeBytes,
                 createdAt: createdAt,
                 finalizedAt: finalizedAt,
+                audioId: audioId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2565,6 +2631,7 @@ class $$LocalRecordingsTableTableManager
                 Value<int?> fileSizeBytes = const Value.absent(),
                 required DateTime createdAt,
                 Value<DateTime?> finalizedAt = const Value.absent(),
+                Value<String?> audioId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalRecordingsCompanion.insert(
                 id: id,
@@ -2575,6 +2642,7 @@ class $$LocalRecordingsTableTableManager
                 fileSizeBytes: fileSizeBytes,
                 createdAt: createdAt,
                 finalizedAt: finalizedAt,
+                audioId: audioId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
