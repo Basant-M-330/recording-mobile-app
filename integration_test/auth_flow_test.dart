@@ -10,14 +10,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app/app.dart';
 
+import 'test_helpers.dart';
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('register a new account and land on the dashboard', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: MeetMindApp()));
 
-    // Splash resolves (no stored session) and redirects to onboarding.
-    await tester.pumpAndSettle(const Duration(seconds: 5));
+    // A prior test run's session may still be in secure storage; start
+    // from a known logged-out state regardless.
+    await ensureLoggedOut(tester);
     expect(find.text('Record every meeting'), findsOneWidget);
 
     await tester.tap(find.text('Skip'));
