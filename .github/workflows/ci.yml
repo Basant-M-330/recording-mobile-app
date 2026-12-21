@@ -1,0 +1,28 @@
+name: Mobile CI
+
+# Static analysis + unit/widget tests on every push/PR. Does not build or
+# sign a real iOS/Android release artifact -- that needs signing
+# certificates/provisioning profiles (iOS) or a keystore (Android) that
+# aren't set up for this repo yet (see docs/implementation_plan.md, Phase 6
+# known limitations).
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  analyze-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - run: flutter pub get
+
+      - run: flutter analyze
+
+      - run: flutter test
