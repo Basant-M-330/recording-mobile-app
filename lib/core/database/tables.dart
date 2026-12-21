@@ -1,0 +1,72 @@
+import 'package:drift/drift.dart';
+
+/// A meeting recorded on this device. Mirrors the eventual backend
+/// `meetings` table, but this row exists the instant the user hits
+/// "Start meeting" — long before (if ever) it's synced.
+class LocalMeetings extends Table {
+  TextColumn get id => text()(); // client-generated UUID, also the sync key
+  TextColumn get title => text()();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get endedAt => dateTime().nullable()();
+  TextColumn get status => textEnum<MeetingStatus>()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+enum MeetingStatus { recording, completed, discarded }
+
+/// The audio file for a meeting. One recording per meeting for now (no
+/// multi-track support).
+class LocalRecordings extends Table {
+  TextColumn get id => text()();
+  TextColumn get meetingId => text().references(LocalMeetings, #id)();
+  TextColumn get filePath => text()();
+  TextColumn get format => text().withDefault(const Constant('m4a'))();
+  IntColumn get durationMs => integer().nullable()();
+  IntColumn get fileSizeBytes => integer().nullable()();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get finalizedAt => dateTime().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+enum UploadStatus { queued, uploading, uploaded, failed }
+
+/// One row per recording awaiting (or having completed) upload. The actual
+/// transfer mechanics (presigned URLs, S3) land in Phase 3 — this table and
+/// its processor exist now so recordings are never silently lost between
+/// "stopped" and "uploaded".
+class UploadQueueEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get recordingId => text().references(LocalRecordings, #id)();
+  TextColumn get status => textEnum<UploadStatus>()();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get lastAttemptAt => dateTime().nullable()();
+  DateTimeColumn get nextAttemptAt => dateTime().nullable()();
+  TextColumn get lastError => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// A heartbeat row written while a recording is actively in progress and
+/// removed on clean stop. If the app relaunches and finds one, the previous
+/// recording never stopped cleanly (killed, crashed, OS-terminated).
+///
+/// Recovery here means finalizing whatever audio made it to disk as a
+/// completed recording — not literally resuming capture into the same
+/// stream, which isn't possible once the process (and the platform
+/// recorder session with it) is gone.
+@DataClassName('RecordingRecoveryRow')
+class RecordingRecovery extends Table {
+  TextColumn get meetingId => text()();
+  TextColumn get filePath => text()();
+  DateTimeColumn get startedAt => dateTime()();
+  DateTimeColumn get lastHeartbeatAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {meetingId};
+}

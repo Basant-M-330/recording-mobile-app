@@ -1,0 +1,28 @@
+import 'package:drift/drift.dart';
+import 'package:drift_flutter/drift_flutter.dart';
+
+import 'daos/meetings_dao.dart';
+import 'daos/recording_recovery_dao.dart';
+import 'daos/recordings_dao.dart';
+import 'daos/upload_queue_dao.dart';
+import 'tables.dart';
+
+part 'app_database.g.dart';
+
+@DriftDatabase(
+  tables: [LocalMeetings, LocalRecordings, UploadQueueEntries, RecordingRecovery],
+  daos: [MeetingsDao, RecordingsDao, UploadQueueDao, RecordingRecoveryDao],
+)
+class AppDatabase extends _$AppDatabase {
+  AppDatabase() : super(_openConnection());
+
+  /// For tests: pass an in-memory executor instead of the real file-backed one.
+  AppDatabase.forTesting(QueryExecutor executor) : super(executor);
+
+  @override
+  int get schemaVersion => 1;
+}
+
+QueryExecutor _openConnection() {
+  return driftDatabase(name: 'meetmind');
+}
