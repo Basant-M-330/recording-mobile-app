@@ -43,3 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Per-environment app config -- copy assets/config/app_config.example.json
+# to app_config.json and edit it locally; never commit the real one.
+/assets/config/app_config.json

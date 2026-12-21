@@ -8,16 +8,19 @@ sibling `meetmind-backend` repo.
 
 ```
 flutter pub get
+cp assets/config/app_config.example.json assets/config/app_config.json
 flutter run
 ```
 
 The backend base URL (and any other per-environment settings) comes from
-`assets/config/app_config.json`, a bundled asset read once at startup —
+`assets/config/app_config.json` — a bundled asset read once at startup,
 not a `--dart-define` flag, so `flutter run`/`flutter build` need nothing
-extra on the command line. It defaults to `http://10.0.2.2:8000/api/v1`
-(the Android emulator's alias for the host machine). Edit `apiBaseUrl` in
-that file for other targets, e.g. the iOS Simulator (which shares the
-host's network directly):
+extra on the command line. It's gitignored (like the backend's `.env`),
+so copy it from `app_config.example.json` once, as above, and edit it
+locally; it defaults to `http://10.0.2.2:8000/api/v1` (the Android
+emulator's alias for the host machine). Edit `apiBaseUrl` in your copy
+for other targets, e.g. the iOS Simulator (which shares the host's
+network directly):
 
 ```json
 {

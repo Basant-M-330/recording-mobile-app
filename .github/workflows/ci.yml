@@ -21,6 +21,11 @@ jobs:
         with:
           channel: stable
 
+      # Gitignored (see assets/config/app_config.json's .gitignore entry);
+      # declaring it as a pubspec asset means Flutter needs the file to
+      # exist even just to analyze/test, not only to build a real app.
+      - run: cp assets/config/app_config.example.json assets/config/app_config.json
+
       - run: flutter pub get
 
       - run: flutter analyze
