@@ -58,8 +58,26 @@ class $LocalMeetingsTable extends LocalMeetings
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<MeetingStatus>($LocalMeetingsTable.$converterstatus);
+  static const VerificationMeta _backendIdMeta = const VerificationMeta(
+    'backendId',
+  );
   @override
-  List<GeneratedColumn> get $columns => [id, title, startedAt, endedAt, status];
+  late final GeneratedColumn<String> backendId = GeneratedColumn<String>(
+    'backend_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    title,
+    startedAt,
+    endedAt,
+    status,
+    backendId,
+  ];
   @override
   String get aliasedName => _alias ?? actualTableName;
   @override
@@ -99,6 +117,12 @@ class $LocalMeetingsTable extends LocalMeetings
         endedAt.isAcceptableOrUnknown(data['ended_at']!, _endedAtMeta),
       );
     }
+    if (data.containsKey('backend_id')) {
+      context.handle(
+        _backendIdMeta,
+        backendId.isAcceptableOrUnknown(data['backend_id']!, _backendIdMeta),
+      );
+    }
     return context;
   }
 
@@ -130,6 +154,10 @@ class $LocalMeetingsTable extends LocalMeetings
           data['${effectivePrefix}status'],
         )!,
       ),
+      backendId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}backend_id'],
+      ),
     );
   }
 
@@ -148,12 +176,14 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
   final DateTime startedAt;
   final DateTime? endedAt;
   final MeetingStatus status;
+  final String? backendId;
   const LocalMeeting({
     required this.id,
     required this.title,
     required this.startedAt,
     this.endedAt,
     required this.status,
+    this.backendId,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -169,6 +199,9 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
         $LocalMeetingsTable.$converterstatus.toSql(status),
       );
     }
+    if (!nullToAbsent || backendId != null) {
+      map['backend_id'] = Variable<String>(backendId);
+    }
     return map;
   }
 
@@ -181,6 +214,9 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
           ? const Value.absent()
           : Value(endedAt),
       status: Value(status),
+      backendId: backendId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(backendId),
     );
   }
 
@@ -197,6 +233,7 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
       status: $LocalMeetingsTable.$converterstatus.fromJson(
         serializer.fromJson<String>(json['status']),
       ),
+      backendId: serializer.fromJson<String?>(json['backendId']),
     );
   }
   @override
@@ -210,6 +247,7 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
       'status': serializer.toJson<String>(
         $LocalMeetingsTable.$converterstatus.toJson(status),
       ),
+      'backendId': serializer.toJson<String?>(backendId),
     };
   }
 
@@ -219,12 +257,14 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
     DateTime? startedAt,
     Value<DateTime?> endedAt = const Value.absent(),
     MeetingStatus? status,
+    Value<String?> backendId = const Value.absent(),
   }) => LocalMeeting(
     id: id ?? this.id,
     title: title ?? this.title,
     startedAt: startedAt ?? this.startedAt,
     endedAt: endedAt.present ? endedAt.value : this.endedAt,
     status: status ?? this.status,
+    backendId: backendId.present ? backendId.value : this.backendId,
   );
   LocalMeeting copyWithCompanion(LocalMeetingsCompanion data) {
     return LocalMeeting(
@@ -233,6 +273,7 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
       startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
       endedAt: data.endedAt.present ? data.endedAt.value : this.endedAt,
       status: data.status.present ? data.status.value : this.status,
+      backendId: data.backendId.present ? data.backendId.value : this.backendId,
     );
   }
 
@@ -243,13 +284,15 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
           ..write('title: $title, ')
           ..write('startedAt: $startedAt, ')
           ..write('endedAt: $endedAt, ')
-          ..write('status: $status')
+          ..write('status: $status, ')
+          ..write('backendId: $backendId')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode => Object.hash(id, title, startedAt, endedAt, status);
+  int get hashCode =>
+      Object.hash(id, title, startedAt, endedAt, status, backendId);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -258,7 +301,8 @@ class LocalMeeting extends DataClass implements Insertable<LocalMeeting> {
           other.title == this.title &&
           other.startedAt == this.startedAt &&
           other.endedAt == this.endedAt &&
-          other.status == this.status);
+          other.status == this.status &&
+          other.backendId == this.backendId);
 }
 
 class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
@@ -267,6 +311,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
   final Value<DateTime> startedAt;
   final Value<DateTime?> endedAt;
   final Value<MeetingStatus> status;
+  final Value<String?> backendId;
   final Value<int> rowid;
   const LocalMeetingsCompanion({
     this.id = const Value.absent(),
@@ -274,6 +319,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
     this.startedAt = const Value.absent(),
     this.endedAt = const Value.absent(),
     this.status = const Value.absent(),
+    this.backendId = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   LocalMeetingsCompanion.insert({
@@ -282,6 +328,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
     required DateTime startedAt,
     this.endedAt = const Value.absent(),
     required MeetingStatus status,
+    this.backendId = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        title = Value(title),
@@ -293,6 +340,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
     Expression<DateTime>? startedAt,
     Expression<DateTime>? endedAt,
     Expression<String>? status,
+    Expression<String>? backendId,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -301,6 +349,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
       if (startedAt != null) 'started_at': startedAt,
       if (endedAt != null) 'ended_at': endedAt,
       if (status != null) 'status': status,
+      if (backendId != null) 'backend_id': backendId,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -311,6 +360,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
     Value<DateTime>? startedAt,
     Value<DateTime?>? endedAt,
     Value<MeetingStatus>? status,
+    Value<String?>? backendId,
     Value<int>? rowid,
   }) {
     return LocalMeetingsCompanion(
@@ -319,6 +369,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
       startedAt: startedAt ?? this.startedAt,
       endedAt: endedAt ?? this.endedAt,
       status: status ?? this.status,
+      backendId: backendId ?? this.backendId,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -343,6 +394,9 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
         $LocalMeetingsTable.$converterstatus.toSql(status.value),
       );
     }
+    if (backendId.present) {
+      map['backend_id'] = Variable<String>(backendId.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -357,6 +411,7 @@ class LocalMeetingsCompanion extends UpdateCompanion<LocalMeeting> {
           ..write('startedAt: $startedAt, ')
           ..write('endedAt: $endedAt, ')
           ..write('status: $status, ')
+          ..write('backendId: $backendId, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1800,6 +1855,7 @@ typedef $$LocalMeetingsTableCreateCompanionBuilder =
       required DateTime startedAt,
       Value<DateTime?> endedAt,
       required MeetingStatus status,
+      Value<String?> backendId,
       Value<int> rowid,
     });
 typedef $$LocalMeetingsTableUpdateCompanionBuilder =
@@ -1809,6 +1865,7 @@ typedef $$LocalMeetingsTableUpdateCompanionBuilder =
       Value<DateTime> startedAt,
       Value<DateTime?> endedAt,
       Value<MeetingStatus> status,
+      Value<String?> backendId,
       Value<int> rowid,
     });
 
@@ -1879,6 +1936,11 @@ class $$LocalMeetingsTableFilterComposer
     builder: (column) => ColumnWithTypeConverterFilters(column),
   );
 
+  ColumnFilters<String> get backendId => $composableBuilder(
+    column: $table.backendId,
+    builder: (column) => ColumnFilters(column),
+  );
+
   Expression<bool> localRecordingsRefs(
     Expression<bool> Function($$LocalRecordingsTableFilterComposer f) f,
   ) {
@@ -1938,6 +2000,11 @@ class $$LocalMeetingsTableOrderingComposer
     column: $table.status,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get backendId => $composableBuilder(
+    column: $table.backendId,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$LocalMeetingsTableAnnotationComposer
@@ -1963,6 +2030,9 @@ class $$LocalMeetingsTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<MeetingStatus, String> get status =>
       $composableBuilder(column: $table.status, builder: (column) => column);
+
+  GeneratedColumn<String> get backendId =>
+      $composableBuilder(column: $table.backendId, builder: (column) => column);
 
   Expression<T> localRecordingsRefs<T extends Object>(
     Expression<T> Function($$LocalRecordingsTableAnnotationComposer a) f,
@@ -2023,6 +2093,7 @@ class $$LocalMeetingsTableTableManager
                 Value<DateTime> startedAt = const Value.absent(),
                 Value<DateTime?> endedAt = const Value.absent(),
                 Value<MeetingStatus> status = const Value.absent(),
+                Value<String?> backendId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalMeetingsCompanion(
                 id: id,
@@ -2030,6 +2101,7 @@ class $$LocalMeetingsTableTableManager
                 startedAt: startedAt,
                 endedAt: endedAt,
                 status: status,
+                backendId: backendId,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -2039,6 +2111,7 @@ class $$LocalMeetingsTableTableManager
                 required DateTime startedAt,
                 Value<DateTime?> endedAt = const Value.absent(),
                 required MeetingStatus status,
+                Value<String?> backendId = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => LocalMeetingsCompanion.insert(
                 id: id,
@@ -2046,6 +2119,7 @@ class $$LocalMeetingsTableTableManager
                 startedAt: startedAt,
                 endedAt: endedAt,
                 status: status,
+                backendId: backendId,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

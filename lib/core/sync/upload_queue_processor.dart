@@ -77,6 +77,7 @@ class UploadQueueProcessor {
         startedAt: meeting.startedAt,
         endedAt: meeting.endedAt,
       );
+      await _db.meetingsDao.setBackendId(id: meeting.id, backendId: backendMeetingId);
 
       const contentType = 'audio/mp4'; // m4a
       final uploadUrl = await _uploadApi.requestUploadUrl(

@@ -9,6 +9,12 @@ class LocalMeetings extends Table {
   DateTimeColumn get startedAt => dateTime()();
   DateTimeColumn get endedAt => dateTime().nullable()();
   TextColumn get status => textEnum<MeetingStatus>()();
+  // The backend's own meeting id (its primary key, distinct from `id`
+  // above, which is only ever sent as client_meeting_id) -- set once
+  // UploadQueueProcessor's registerMeeting() call succeeds. Null until
+  // then: a meeting that hasn't synced yet has no transcript/speakers/
+  // summary to show regardless, so null is the correct, honest state.
+  TextColumn get backendId => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
