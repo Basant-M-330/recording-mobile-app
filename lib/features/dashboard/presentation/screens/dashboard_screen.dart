@@ -1,23 +1,35 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/app_card.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../../auth/application/auth_providers.dart';
+import '../../../meetings/application/meetings_providers.dart';
 
-/// Dashboard stats (meeting count, recorded time, saved voices, pending
-/// uploads) are wired to real backend/local data starting Phase 3+, once
-/// meetings and the upload queue exist. Showing zeros here would be a lie;
-/// showing a real empty state is not.
+/// Meeting count, recorded time and pending uploads are wired to the local
+/// database (Phase 2). "Saved voices" stays a real zero until Phase 5 ships
+/// the voice library — showing a fake number would be worse than an honest
+/// empty state.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
+
+  String _formatMinutes(int totalMs) {
+    final minutes = (totalMs / 60000).round();
+    return '${minutes}m';
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authControllerProvider);
     final name = authState.user?.fullName ?? authState.user?.email ?? '';
+
+    final meetingsCount = ref.watch(completedMeetingsCountProvider).valueOrNull ?? 0;
+    final totalMs = ref.watch(totalRecordedMsProvider).valueOrNull ?? 0;
+    final pendingUploads = ref.watch(pendingUploadsCountProvider).valueOrNull ?? 0;
+    final recentMeetings = ref.watch(recentMeetingsProvider).valueOrNull ?? const [];
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -44,52 +56,74 @@ class DashboardScreen extends ConsumerWidget {
             const SizedBox(height: AppSpacing.lg),
             PrimaryButton(
               label: 'Start meeting',
-              onPressed: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Recording lands in Phase 2.')),
-                );
-              },
+              onPressed: () => context.push('/recording'),
             ),
             const SizedBox(height: AppSpacing.lg),
             Row(
-              children: const [
-                Expanded(child: _StatTile(label: 'Meetings', value: '0')),
-                SizedBox(width: AppSpacing.md),
-                Expanded(child: _StatTile(label: 'Recorded time', value: '0m')),
+              children: [
+                Expanded(child: _StatTile(label: 'Meetings', value: '$meetingsCount')),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: _StatTile(label: 'Recorded time', value: _formatMinutes(totalMs))),
               ],
             ),
             const SizedBox(height: AppSpacing.md),
             Row(
-              children: const [
-                Expanded(child: _StatTile(label: 'Saved voices', value: '0')),
-                SizedBox(width: AppSpacing.md),
-                Expanded(child: _StatTile(label: 'Pending uploads', value: '0')),
+              children: [
+                const Expanded(child: _StatTile(label: 'Saved voices', value: '0')),
+                const SizedBox(width: AppSpacing.md),
+                Expanded(child: _StatTile(label: 'Pending uploads', value: '$pendingUploads')),
               ],
             ),
             const SizedBox(height: AppSpacing.lg),
-            Text(
-              'Recent meetings',
-              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Recent meetings',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (recentMeetings.isNotEmpty)
+                  TextButton(
+                    onPressed: () => context.push('/meetings'),
+                    child: const Text('See all'),
+                  ),
+              ],
             ),
             const SizedBox(height: AppSpacing.sm),
-            const AppCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.calendar_today_outlined, color: AppColors.secondaryText),
-                  SizedBox(height: AppSpacing.sm),
-                  Text(
-                    'No meetings yet',
-                    style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
-                  ),
-                  SizedBox(height: 4),
-                  Text(
-                    'Start your first meeting to see it here.',
-                    style: TextStyle(color: AppColors.secondaryText),
-                  ),
-                ],
+            if (recentMeetings.isEmpty)
+              const AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.calendar_today_outlined, color: AppColors.secondaryText),
+                    SizedBox(height: AppSpacing.sm),
+                    Text(
+                      'No meetings yet',
+                      style: TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      'Start your first meeting to see it here.',
+                      style: TextStyle(color: AppColors.secondaryText),
+                    ),
+                  ],
+                ),
+              )
+            else
+              AppCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (final (index, meeting) in recentMeetings.take(3).indexed) ...[
+                      if (index > 0) const SizedBox(height: AppSpacing.sm),
+                      Text(
+                        meeting.title,
+                        style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-            ),
           ],
         ),
       ),

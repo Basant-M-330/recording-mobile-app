@@ -9,6 +9,8 @@ import '../../features/auth/presentation/screens/onboarding_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
+import '../../features/meetings/presentation/screens/meeting_history_screen.dart';
+import '../../features/recording/presentation/screens/recording_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = _AuthStatusListenable(ref);
@@ -45,6 +47,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ForgotPasswordScreen(),
       ),
       GoRoute(path: '/dashboard', builder: (context, state) => const DashboardScreen()),
+      GoRoute(path: '/recording', builder: (context, state) => const RecordingScreen()),
+      GoRoute(path: '/meetings', builder: (context, state) => const MeetingHistoryScreen()),
     ],
   );
 });
