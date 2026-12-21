@@ -1,0 +1,369 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
+import '../../../../shared/widgets/app_card.dart';
+import '../../../meetings/application/meetings_providers.dart';
+import '../../application/meeting_detail_providers.dart';
+import '../../domain/meeting_speaker.dart';
+import '../widgets/playback_bar.dart';
+
+/// Shows everything Phase 4's AI pipeline produced for one meeting:
+/// playback, summary, speakers (with enrollment), and the transcript.
+/// Keyed by the *local* meeting id -- the backend id and audio id are
+/// looked up from the local database, since they may not exist yet if
+/// the meeting hasn't synced/uploaded.
+class MeetingDetailScreen extends ConsumerWidget {
+  const MeetingDetailScreen({super.key, required this.localMeetingId});
+
+  final String localMeetingId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final localMeetingAsync = ref.watch(localMeetingProvider(localMeetingId));
+    final localRecordingAsync = ref.watch(localRecordingForMeetingProvider(localMeetingId));
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(title: Text(localMeetingAsync.valueOrNull?.title ?? 'Meeting')),
+      body: localMeetingAsync.when(
+        loading: () => const Center(child: CircularProgressIndicator(color: AppColors.primary)),
+        error: (error, _) => Center(
+          child: Text('Could not load meeting: $error', style: const TextStyle(color: AppColors.danger)),
+        ),
+        data: (meeting) {
+          if (meeting == null) {
+            return const Center(
+              child: Text('Meeting not found', style: TextStyle(color: AppColors.secondaryText)),
+            );
+          }
+          final backendId = meeting.backendId;
+          if (backendId == null) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(AppSpacing.lg),
+                child: Text(
+                  'This meeting hasn\'t finished syncing yet. Transcript, speakers and '
+                  'summary will appear here once it uploads.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.secondaryText),
+                ),
+              ),
+            );
+          }
+
+          final audioId = localRecordingAsync.valueOrNull?.audioId;
+
+          return ListView(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            children: [
+              if (audioId != null) ...[
+                PlaybackBar(audioId: audioId),
+                const SizedBox(height: AppSpacing.lg),
+              ],
+              _SummarySection(meetingId: backendId),
+              const SizedBox(height: AppSpacing.lg),
+              _SpeakersSection(meetingId: backendId),
+              const SizedBox(height: AppSpacing.lg),
+              _TranscriptSection(meetingId: backendId),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading(this.label);
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+      child: Text(
+        label,
+        style: Theme.of(context)
+            .textTheme
+            .titleMedium
+            ?.copyWith(fontWeight: FontWeight.w600, color: AppColors.text),
+      ),
+    );
+  }
+}
+
+class _SummarySection extends ConsumerWidget {
+  const _SummarySection({required this.meetingId});
+  final String meetingId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final summaryAsync = ref.watch(summaryProvider(meetingId));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeading('Summary'),
+        summaryAsync.when(
+          loading: () => const AppCard(
+            child: SizedBox(
+              height: 40,
+              child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+            ),
+          ),
+          error: (error, _) => AppCard(
+            child: Text('Could not load summary: $error', style: const TextStyle(color: AppColors.danger)),
+          ),
+          data: (summary) {
+            if (summary == null) {
+              return const AppCard(
+                child: Text(
+                  'No summary yet -- it may still be processing, or '
+                  'summarization isn\'t configured for this meeting.',
+                  style: TextStyle(color: AppColors.secondaryText),
+                ),
+              );
+            }
+            return AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(summary.overview, style: const TextStyle(color: AppColors.text)),
+                  if (summary.decisions.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    const Text(
+                      'Decisions',
+                      style: TextStyle(color: AppColors.secondaryText, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final decision in summary.decisions)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text('• $decision', style: const TextStyle(color: AppColors.text)),
+                      ),
+                  ],
+                  if (summary.actionItems.isNotEmpty) ...[
+                    const SizedBox(height: AppSpacing.md),
+                    const Text(
+                      'Action items',
+                      style: TextStyle(color: AppColors.secondaryText, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: 4),
+                    for (final item in summary.actionItems)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text('• $item', style: const TextStyle(color: AppColors.text)),
+                      ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _SpeakersSection extends ConsumerWidget {
+  const _SpeakersSection({required this.meetingId});
+  final String meetingId;
+
+  Future<void> _showEnrollDialog(
+    BuildContext context,
+    WidgetRef ref,
+    MeetingSpeaker speaker,
+  ) async {
+    final controller = TextEditingController(text: speaker.voiceProfileName ?? '');
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Label ${speaker.clusterLabel}'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: 'Person\'s name'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+
+    try {
+      await ref.read(speakerEnrollmentControllerProvider).enroll(
+            meetingId: meetingId,
+            clusterLabel: speaker.clusterLabel,
+            name: name,
+          );
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not save: $e')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final speakersAsync = ref.watch(speakersProvider(meetingId));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeading('Speakers'),
+        speakersAsync.when(
+          loading: () => const AppCard(
+            child: SizedBox(
+              height: 40,
+              child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+            ),
+          ),
+          error: (error, _) => AppCard(
+            child: Text('Could not load speakers: $error', style: const TextStyle(color: AppColors.danger)),
+          ),
+          data: (speakers) {
+            if (speakers.isEmpty) {
+              return const AppCard(
+                child: Text(
+                  'No speakers detected yet -- processing may still be running.',
+                  style: TextStyle(color: AppColors.secondaryText),
+                ),
+              );
+            }
+            return AppCard(
+              child: Column(
+                children: [
+                  for (final (index, speaker) in speakers.indexed) ...[
+                    if (index > 0) const Divider(height: 24, color: AppColors.elevatedSurface),
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 16,
+                          backgroundColor: AppColors.elevatedSurface,
+                          child: Text(
+                            speaker.displayName.isNotEmpty
+                                ? speaker.displayName[0].toUpperCase()
+                                : '?',
+                            style: const TextStyle(color: AppColors.text),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.sm),
+                        Expanded(
+                          child: Text(
+                            speaker.displayName,
+                            style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => _showEnrollDialog(context, ref, speaker),
+                          child: Text(speaker.voiceProfileName == null ? 'Label' : 'Relabel'),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _TranscriptSection extends ConsumerWidget {
+  const _TranscriptSection({required this.meetingId});
+  final String meetingId;
+
+  String _formatTimestamp(int ms) {
+    final d = Duration(milliseconds: ms);
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final transcriptAsync = ref.watch(transcriptProvider(meetingId));
+    final speakersAsync = ref.watch(speakersProvider(meetingId));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeading('Transcript'),
+        transcriptAsync.when(
+          loading: () => const AppCard(
+            child: SizedBox(
+              height: 40,
+              child: Center(child: CircularProgressIndicator(color: AppColors.primary)),
+            ),
+          ),
+          error: (error, _) => AppCard(
+            child: Text('Could not load transcript: $error', style: const TextStyle(color: AppColors.danger)),
+          ),
+          data: (segments) {
+            if (segments.isEmpty) {
+              return const AppCard(
+                child: Text(
+                  'No transcript yet -- processing may still be running, or '
+                  'nothing was transcribable in this recording.',
+                  style: TextStyle(color: AppColors.secondaryText),
+                ),
+              );
+            }
+            final speakersById = {
+              for (final s in speakersAsync.valueOrNull ?? const <MeetingSpeaker>[]) s.id: s,
+            };
+            return AppCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (index, segment) in segments.indexed) ...[
+                    if (index > 0) const SizedBox(height: AppSpacing.md),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 44,
+                          child: Text(
+                            _formatTimestamp(segment.startMs),
+                            style: const TextStyle(color: AppColors.secondaryText, fontSize: 12),
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                speakersById[segment.speakerId]?.displayName ?? 'Unknown speaker',
+                                style: const TextStyle(
+                                  color: AppColors.accent,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(segment.text, style: const TextStyle(color: AppColors.text)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+}

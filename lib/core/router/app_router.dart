@@ -9,8 +9,10 @@ import '../../features/auth/presentation/screens/onboarding_screen.dart';
 import '../../features/auth/presentation/screens/register_screen.dart';
 import '../../features/auth/presentation/screens/splash_screen.dart';
 import '../../features/dashboard/presentation/screens/dashboard_screen.dart';
+import '../../features/meeting_detail/presentation/screens/meeting_detail_screen.dart';
 import '../../features/meetings/presentation/screens/meeting_history_screen.dart';
 import '../../features/recording/presentation/screens/recording_screen.dart';
+import '../../features/voice_library/presentation/screens/voice_library_screen.dart';
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final authListenable = _AuthStatusListenable(ref);
@@ -49,6 +51,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/dashboard', builder: (context, state) => const DashboardScreen()),
       GoRoute(path: '/recording', builder: (context, state) => const RecordingScreen()),
       GoRoute(path: '/meetings', builder: (context, state) => const MeetingHistoryScreen()),
+      GoRoute(
+        path: '/meetings/:id',
+        builder: (context, state) =>
+            MeetingDetailScreen(localMeetingId: state.pathParameters['id']!),
+      ),
+      GoRoute(path: '/voice-library', builder: (context, state) => const VoiceLibraryScreen()),
     ],
   );
 });

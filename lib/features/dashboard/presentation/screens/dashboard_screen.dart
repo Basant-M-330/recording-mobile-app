@@ -8,11 +8,12 @@ import '../../../../shared/widgets/app_card.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../../auth/application/auth_providers.dart';
 import '../../../meetings/application/meetings_providers.dart';
+import '../../../voice_library/application/voice_library_providers.dart';
 
 /// Meeting count, recorded time and pending uploads are wired to the local
-/// database (Phase 2). "Saved voices" stays a real zero until Phase 5 ships
-/// the voice library — showing a fake number would be worse than an honest
-/// empty state.
+/// database (Phase 2). "Saved voices" is wired to the real backend voice
+/// library (Phase 5) — falls back to 0 while loading or offline rather
+/// than showing a fabricated number.
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key});
 
@@ -30,6 +31,7 @@ class DashboardScreen extends ConsumerWidget {
     final totalMs = ref.watch(totalRecordedMsProvider).valueOrNull ?? 0;
     final pendingUploads = ref.watch(pendingUploadsCountProvider).valueOrNull ?? 0;
     final recentMeetings = ref.watch(recentMeetingsProvider).valueOrNull ?? const [];
+    final savedVoices = ref.watch(voiceProfilesProvider).valueOrNull?.length ?? 0;
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -69,7 +71,12 @@ class DashboardScreen extends ConsumerWidget {
             const SizedBox(height: AppSpacing.md),
             Row(
               children: [
-                const Expanded(child: _StatTile(label: 'Saved voices', value: '0')),
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => context.push('/voice-library'),
+                    child: _StatTile(label: 'Saved voices', value: '$savedVoices'),
+                  ),
+                ),
                 const SizedBox(width: AppSpacing.md),
                 Expanded(child: _StatTile(label: 'Pending uploads', value: '$pendingUploads')),
               ],

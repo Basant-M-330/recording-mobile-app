@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/database/app_database.dart';
 import '../../../../core/database/tables.dart';
@@ -56,35 +57,39 @@ class _MeetingTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AppCard(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  meeting.title,
-                  style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _formatDate(meeting.startedAt),
-                  style: const TextStyle(color: AppColors.secondaryText, fontSize: 13),
-                ),
-                if (meeting.endedAt != null) ...[
-                  const SizedBox(height: 2),
+    return InkWell(
+      onTap: () => context.push('/meetings/${meeting.id}'),
+      borderRadius: BorderRadius.circular(16),
+      child: AppCard(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    _formatDuration(meeting.endedAt!.difference(meeting.startedAt)),
+                    meeting.title,
+                    style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatDate(meeting.startedAt),
                     style: const TextStyle(color: AppColors.secondaryText, fontSize: 13),
                   ),
+                  if (meeting.endedAt != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      _formatDuration(meeting.endedAt!.difference(meeting.startedAt)),
+                      style: const TextStyle(color: AppColors.secondaryText, fontSize: 13),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
-          ),
-          _StatusChip(status: meeting.status),
-        ],
+            _StatusChip(status: meeting.status),
+          ],
+        ),
       ),
     );
   }
