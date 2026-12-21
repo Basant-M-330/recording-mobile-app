@@ -1,14 +1,16 @@
 // Real end-to-end flow: onboarding -> register -> auto-login -> dashboard.
 // Runs the actual app widget tree on a real device/simulator against a
-// real running backend (API_BASE_URL must point at one -- see README.md's
-// "Integration tests" section). Nothing here is mocked: a failure here
-// means the real HTTP calls, real GoRouter redirects, and real Riverpod
-// auth state did not behave as expected, not that a fake was misconfigured.
+// real running backend (apiBaseUrl in assets/config/app_config.json must
+// point at one -- see README.md's "Integration tests" section). Nothing
+// here is mocked: a failure here means the real HTTP calls, real GoRouter
+// redirects, and real Riverpod auth state did not behave as expected, not
+// that a fake was misconfigured.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mobile/app/app.dart';
+import 'package:mobile/core/config/app_config.dart';
 
 import 'test_helpers.dart';
 
@@ -16,6 +18,7 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('register a new account and land on the dashboard', (tester) async {
+    await AppConfig.load();
     await tester.pumpWidget(const ProviderScope(child: MeetMindApp()));
 
     // A prior test run's session may still be in secure storage; start
@@ -56,7 +59,8 @@ void main() {
       reason:
           'Expected the dashboard app bar after a real register+login round '
           'trip. If this fails, check that the backend at the configured '
-          'API_BASE_URL is actually reachable from the device/simulator.',
+          'apiBaseUrl (assets/config/app_config.json) is actually reachable '
+          'from the device/simulator.',
     );
   });
 }

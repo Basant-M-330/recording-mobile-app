@@ -1,8 +1,7 @@
-/// Backend base URL. Override at build time with:
-/// --dart-define=API_BASE_URL=https://api.meetmind.example.com
+import '../config/app_config.dart';
+
+/// Backend base URL. Set it in assets/config/app_config.json
+/// (see [AppConfig]) rather than passing it on the command line.
 abstract final class ApiConfig {
-  static const baseUrl = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000/api/v1',
-  );
+  static String get baseUrl => AppConfig.apiBaseUrl;
 }
