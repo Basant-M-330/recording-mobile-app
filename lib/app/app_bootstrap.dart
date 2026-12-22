@@ -9,4 +9,5 @@ import '../features/recording/application/recording_providers.dart';
 final appBootstrapProvider = FutureProvider<void>((ref) async {
   await ref.read(recordingRepositoryProvider).recoverOrphanedRecordings();
   ref.read(uploadQueueProcessorProvider).start();
+  ref.read(chunkUploadQueueProcessorProvider).start();
 });

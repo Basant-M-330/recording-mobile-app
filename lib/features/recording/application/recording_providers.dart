@@ -4,6 +4,7 @@ import 'package:audio_session/audio_session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database_providers.dart';
+import '../../../core/sync/sync_providers.dart';
 import '../data/audio_recorder_service.dart';
 import '../data/recording_repository.dart';
 
@@ -17,6 +18,7 @@ final recordingRepositoryProvider = Provider<RecordingRepository>((ref) {
   return RecordingRepository(
     database: ref.watch(appDatabaseProvider),
     recorder: ref.watch(audioRecorderServiceProvider),
+    uploadApi: ref.watch(meetingsUploadApiProvider),
   );
 });
 

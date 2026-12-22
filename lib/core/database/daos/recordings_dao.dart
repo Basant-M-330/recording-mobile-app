@@ -31,11 +31,41 @@ class RecordingsDao extends DatabaseAccessor<AppDatabase> with _$RecordingsDaoMi
       (update(localRecordings)..where((t) => t.id.equals(id)))
           .write(LocalRecordingsCompanion(audioId: Value(audioId)));
 
+  Future<void> setStreaming({required String id, required String streamingAudioId}) =>
+      (update(localRecordings)..where((t) => t.id.equals(id))).write(
+        LocalRecordingsCompanion(
+          isStreamed: const Value(true),
+          streamingAudioId: Value(streamingAudioId),
+        ),
+      );
+
+  Future<void> markRecordingFinished(String id) =>
+      (update(localRecordings)..where((t) => t.id.equals(id)))
+          .write(const LocalRecordingsCompanion(recordingFinished: Value(true)));
+
+  Future<void> markStreamingFinalized(String id) =>
+      (update(localRecordings)..where((t) => t.id.equals(id)))
+          .write(LocalRecordingsCompanion(streamingFinalizedAt: Value(DateTime.now())));
+
   Future<LocalRecording?> getById(String id) =>
       (select(localRecordings)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   Future<LocalRecording?> getByMeetingId(String meetingId) =>
       (select(localRecordings)..where((t) => t.meetingId.equals(meetingId))).getSingleOrNull();
+
+  /// Streaming recordings whose capture is finished but haven't had
+  /// finalize-stream confirmed yet -- the chunk processor checks each one's
+  /// chunks and calls finalize once every chunk has uploaded.
+  Future<List<LocalRecording>> findAwaitingStreamingFinalize() {
+    return (select(localRecordings)
+          ..where(
+            (t) =>
+                t.isStreamed.equals(true) &
+                t.recordingFinished.equals(true) &
+                t.streamingFinalizedAt.isNull(),
+          ))
+        .get();
+  }
 
   Stream<int> watchTotalDurationMs() {
     final query = selectOnly(localRecordings)

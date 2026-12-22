@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -7,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/tables.dart';
+import '../../meetings/data/meetings_upload_api.dart';
 import 'audio_recorder_service.dart';
 
 const _uuid = Uuid();
@@ -18,21 +20,59 @@ class ActiveRecording {
   final String title;
 }
 
+/// How often an in-progress streaming recording rotates to a new chunk
+/// file. Long enough that per-chunk overhead (the stop/start gap, one HTTP
+/// request) stays small relative to the chunk; short enough that most of
+/// the transcript is ready well before the user stops recording.
+const _defaultChunkRotationInterval = Duration(seconds: 20);
+
+/// Tracks an in-progress streaming (chunked-capture) recording. Lives only
+/// in memory -- if the process dies mid-recording, recoverOrphanedRecordings
+/// picks up from the database + recovery heartbeat instead.
+class _StreamingSession {
+  _StreamingSession({required this.recordingId});
+  final String recordingId;
+
+  /// The chunk index the *next* file to be started will use. The file
+  /// currently being recorded is always `nextChunkIndex - 1`.
+  int nextChunkIndex = 0;
+  Timer? rotationTimer;
+  bool stopped = false;
+}
+
 /// Orchestrates the recorder + local database so that a recording is durably
 /// on disk and in SQLite (queued for upload) the moment the user hits stop —
 /// never only "in memory until something crashes".
+///
+/// A recording streams -- chunks are captured (via repeated stop/start on
+/// the same file-based recorder; no raw PCM handling needed, since each
+/// chunk this produces is already a complete, valid file) and uploaded
+/// individually while the user is still recording -- as long as the backend
+/// accepted a streaming-upload registration at the moment recording
+/// started. Registration is attempted exactly once, right at the start,
+/// never retried mid-recording: if it fails (offline, backend down), the
+/// whole recording falls back to the original single-file-at-the-end flow,
+/// unchanged.
 class RecordingRepository {
   RecordingRepository({
     required AppDatabase database,
     required AudioRecorderService recorder,
+    required MeetingsUploadApi uploadApi,
     Future<Directory> Function()? recordingsDirResolver,
+    Duration chunkRotationInterval = _defaultChunkRotationInterval,
   })  : _db = database,
         _recorder = recorder,
-        _recordingsDirResolver = recordingsDirResolver ?? _defaultRecordingsDir;
+        _uploadApi = uploadApi,
+        _recordingsDirResolver = recordingsDirResolver ?? _defaultRecordingsDir,
+        _chunkRotationInterval = chunkRotationInterval;
 
   final AppDatabase _db;
   final AudioRecorderService _recorder;
+  final MeetingsUploadApi _uploadApi;
   final Future<Directory> Function() _recordingsDirResolver;
+  final Duration _chunkRotationInterval;
+
+  final Map<String, _StreamingSession> _streaming = {};
 
   static Future<Directory> _defaultRecordingsDir() async {
     final docs = await getApplicationDocumentsDirectory();
@@ -47,16 +87,20 @@ class RecordingRepository {
     return dir;
   }
 
+  String _chunkPath(Directory dir, String meetingId, int index) =>
+      p.join(dir.path, '${meetingId}_chunk$index.m4a');
+
   Future<ActiveRecording> startRecording(String title) async {
     final meetingId = _uuid.v4();
+    final trimmedTitle = title.trim().isEmpty ? 'Untitled meeting' : title.trim();
     final startedAt = DateTime.now();
     final dir = await _recordingsDir();
-    final filePath = p.join(dir.path, '$meetingId.m4a');
+    final filePath = _chunkPath(dir, meetingId, 0);
 
     await _db.meetingsDao.insertMeeting(
       LocalMeetingsCompanion.insert(
         id: meetingId,
-        title: title,
+        title: trimmedTitle,
         startedAt: startedAt,
         status: MeetingStatus.recording,
       ),
@@ -70,7 +114,119 @@ class RecordingRepository {
       startedAt: startedAt,
     );
 
-    return ActiveRecording(meetingId: meetingId, filePath: filePath, title: title);
+    unawaited(_tryEnableStreaming(meetingId: meetingId, title: trimmedTitle, startedAt: startedAt));
+
+    return ActiveRecording(meetingId: meetingId, filePath: filePath, title: trimmedTitle);
+  }
+
+  /// Attempted exactly once, right at the start of recording. On success,
+  /// capture switches into chunk rotation from this point on; on any
+  /// failure this recording is left alone forever and finishes as a single
+  /// file, same as before this feature existed.
+  Future<void> _tryEnableStreaming({
+    required String meetingId,
+    required String title,
+    required DateTime startedAt,
+  }) async {
+    const contentType = 'audio/mp4';
+    try {
+      final backendMeetingId = await _uploadApi.registerMeeting(
+        meetingId: meetingId,
+        title: title,
+        startedAt: startedAt,
+      );
+      await _db.meetingsDao.setBackendId(id: meetingId, backendId: backendMeetingId);
+
+      final streamingAudioId = await _uploadApi.startStreamingUpload(
+        backendMeetingId: backendMeetingId,
+        contentType: contentType,
+      );
+
+      // The recording may have already been stopped/discarded while we
+      // were waiting on the network -- don't resurrect it.
+      final meeting = await _db.meetingsDao.getById(meetingId);
+      if (meeting == null || meeting.status != MeetingStatus.recording) return;
+
+      final recordingId = _uuid.v4();
+      final dir = await _recordingsDir();
+      await _db.recordingsDao.insertRecording(
+        LocalRecordingsCompanion.insert(
+          id: recordingId,
+          meetingId: meetingId,
+          filePath: _chunkPath(dir, meetingId, 0),
+          createdAt: startedAt,
+        ),
+      );
+      await _db.recordingsDao.setStreaming(id: recordingId, streamingAudioId: streamingAudioId);
+
+      final session = _StreamingSession(recordingId: recordingId)..nextChunkIndex = 1;
+      _streaming[meetingId] = session;
+      session.rotationTimer = Timer(_chunkRotationInterval, () => _rotateChunk(meetingId));
+    } catch (_) {
+      // Offline, backend down, or some other transient failure -- this
+      // recording stays non-streaming for its whole duration. Nothing to
+      // clean up: no recording row or streaming state was created.
+    }
+  }
+
+  Future<void> _rotateChunk(String meetingId) async {
+    final session = _streaming[meetingId];
+    if (session == null || session.stopped) return;
+
+    String? finishedPath;
+    try {
+      finishedPath = await _recorder.stop();
+    } catch (_) {
+      finishedPath = null;
+    }
+
+    final finishedIndex = session.nextChunkIndex - 1;
+    final dir = await _recordingsDir();
+    final nextIndex = session.nextChunkIndex;
+    final nextPath = _chunkPath(dir, meetingId, nextIndex);
+
+    try {
+      await _recorder.start(filePath: nextPath);
+    } catch (_) {
+      // Couldn't restart capture -- no more audio will be captured for this
+      // recording, but stop() still finalizes whatever chunks already
+      // uploaded rather than losing them.
+    }
+
+    await _db.recordingRecoveryDao.startHeartbeat(
+      meetingId: meetingId,
+      filePath: nextPath,
+      startedAt: DateTime.now(),
+    );
+
+    if (finishedPath != null) {
+      await _enqueueChunk(session: session, filePath: finishedPath, chunkIndex: finishedIndex);
+    }
+
+    session.nextChunkIndex = nextIndex + 1;
+    if (!session.stopped) {
+      session.rotationTimer = Timer(_chunkRotationInterval, () => _rotateChunk(meetingId));
+    }
+  }
+
+  Future<void> _enqueueChunk({
+    required _StreamingSession session,
+    required String filePath,
+    required int chunkIndex,
+  }) async {
+    final file = File(filePath);
+    if (!await file.exists() || await file.length() == 0) return;
+
+    await _db.audioChunksDao.enqueue(
+      LocalAudioChunksCompanion.insert(
+        id: _uuid.v4(),
+        recordingId: session.recordingId,
+        chunkIndex: chunkIndex,
+        filePath: filePath,
+        status: UploadStatus.queued,
+        createdAt: DateTime.now(),
+      ),
+    );
   }
 
   Future<void> pause() => _recorder.pause();
@@ -82,10 +238,19 @@ class RecordingRepository {
   /// Stops capture, finalizes the meeting + recording rows, and enqueues the
   /// recording for upload. [elapsedMs] comes from the controller's own
   /// timer (the authoritative "how long was this recording", since pauses
-  /// mean file duration and wall-clock elapsed time can diverge).
+  /// mean file duration and wall-clock elapsed time can diverge) -- only
+  /// used by the non-streaming fallback path below, since a streaming
+  /// recording's duration is reconstructed server-side from each chunk's
+  /// real, ffprobe-measured length.
   Future<void> stopAndEnqueue({required String meetingId, required int elapsedMs}) async {
-    final filePath = await _recorder.stop();
     final endedAt = DateTime.now();
+    final session = _streaming.remove(meetingId);
+
+    if (session != null) {
+      await _stopStreamingSession(session);
+    } else {
+      await _stopNonStreaming(meetingId: meetingId, elapsedMs: elapsedMs, endedAt: endedAt);
+    }
 
     await _db.meetingsDao.updateMeeting(
       LocalMeetingsCompanion(
@@ -94,6 +259,37 @@ class RecordingRepository {
         status: const Value(MeetingStatus.completed),
       ),
     );
+    await _db.recordingRecoveryDao.clear(meetingId);
+  }
+
+  Future<void> _stopStreamingSession(_StreamingSession session) async {
+    session.stopped = true;
+    session.rotationTimer?.cancel();
+
+    String? finishedPath;
+    try {
+      finishedPath = await _recorder.stop();
+    } catch (_) {
+      finishedPath = null;
+    }
+
+    if (finishedPath != null) {
+      await _enqueueChunk(
+        session: session,
+        filePath: finishedPath,
+        chunkIndex: session.nextChunkIndex - 1,
+      );
+    }
+
+    await _db.recordingsDao.markRecordingFinished(session.recordingId);
+  }
+
+  Future<void> _stopNonStreaming({
+    required String meetingId,
+    required int elapsedMs,
+    required DateTime endedAt,
+  }) async {
+    final filePath = await _recorder.stop();
 
     if (filePath != null && await File(filePath).exists()) {
       await _finalizeRecordingAndEnqueue(
@@ -103,8 +299,6 @@ class RecordingRepository {
         createdAt: endedAt,
       );
     }
-
-    await _db.recordingRecoveryDao.clear(meetingId);
   }
 
   Future<void> _finalizeRecordingAndEnqueue({
@@ -138,14 +332,30 @@ class RecordingRepository {
     );
   }
 
-  /// Discards an in-progress recording: stops capture, deletes the partial
-  /// file, and marks the meeting discarded rather than completed.
+  /// Discards an in-progress recording: stops capture, deletes any
+  /// partial/queued chunk files (and their DB rows, so the chunk processor
+  /// never tries to upload a discarded meeting's leftovers), and marks the
+  /// meeting discarded rather than completed.
   Future<void> discard(String meetingId) async {
+    final session = _streaming.remove(meetingId);
+
     String? filePath;
     try {
       filePath = await _recorder.stop();
     } catch (_) {
       // Already stopped/never started cleanly — nothing left to clean up.
+    }
+
+    if (session != null) {
+      session.stopped = true;
+      session.rotationTimer?.cancel();
+
+      final chunks = await _db.audioChunksDao.listForRecording(session.recordingId);
+      for (final chunk in chunks) {
+        final chunkFile = File(chunk.filePath);
+        if (await chunkFile.exists()) await chunkFile.delete();
+      }
+      await _db.audioChunksDao.deleteForRecording(session.recordingId);
     }
 
     if (filePath != null) {
@@ -164,40 +374,96 @@ class RecordingRepository {
   }
 
   /// Called once at app startup. Any heartbeat row still present means the
-  /// previous run never stopped cleanly — finalize whatever audio made it
-  /// to disk (duration is approximated from file modification time, since
-  /// the in-memory elapsed timer died with the process) rather than losing
-  /// it or leaving it stuck forever.
+  /// previous run never stopped cleanly -- finalize whatever audio made it
+  /// to disk rather than losing it or leaving it stuck forever. For a
+  /// streaming recording, that's the in-flight chunk the heartbeat was
+  /// pointing at when the app died; every earlier chunk was already
+  /// durably enqueued at its own rotation, so only this last one needs
+  /// recovering.
   Future<void> recoverOrphanedRecordings() async {
     final orphaned = await _db.recordingRecoveryDao.findOrphaned();
     for (final row in orphaned) {
-      final file = File(row.filePath);
-      if (await file.exists()) {
-        final stat = await file.stat();
-        final approxDurationMs = stat.modified.difference(row.startedAt).inMilliseconds;
-        await _db.meetingsDao.updateMeeting(
-          LocalMeetingsCompanion(
-            id: Value(row.meetingId),
-            endedAt: Value(stat.modified),
-            status: const Value(MeetingStatus.completed),
-          ),
-        );
-        await _finalizeRecordingAndEnqueue(
-          meetingId: row.meetingId,
-          filePath: row.filePath,
-          durationMs: approxDurationMs < 0 ? 0 : approxDurationMs,
-          createdAt: stat.modified,
-        );
+      final recording = await _db.recordingsDao.getByMeetingId(row.meetingId);
+      if (recording != null && recording.isStreamed) {
+        await _recoverOrphanedStreamingChunk(row: row, recording: recording);
       } else {
-        await _db.meetingsDao.updateMeeting(
-          LocalMeetingsCompanion(
-            id: Value(row.meetingId),
-            endedAt: Value(DateTime.now()),
-            status: const Value(MeetingStatus.discarded),
-          ),
-        );
+        await _recoverOrphanedNonStreaming(row: row);
       }
       await _db.recordingRecoveryDao.clear(row.meetingId);
+    }
+  }
+
+  Future<void> _recoverOrphanedStreamingChunk({
+    required RecordingRecoveryRow row,
+    required LocalRecording recording,
+  }) async {
+    final file = File(row.filePath);
+    final hasInFlightAudio = await file.exists() && await file.length() > 0;
+    final chunkCount = await _db.audioChunksDao.countForRecording(recording.id);
+
+    if (hasInFlightAudio) {
+      await _db.audioChunksDao.enqueue(
+        LocalAudioChunksCompanion.insert(
+          id: _uuid.v4(),
+          recordingId: recording.id,
+          chunkIndex: chunkCount,
+          filePath: row.filePath,
+          status: UploadStatus.queued,
+          createdAt: DateTime.now(),
+        ),
+      );
+    }
+
+    if (!hasInFlightAudio && chunkCount == 0) {
+      // Nothing was ever captured for this streaming recording -- nothing
+      // to finalize server-side either.
+      await _db.meetingsDao.updateMeeting(
+        LocalMeetingsCompanion(
+          id: Value(row.meetingId),
+          endedAt: Value(DateTime.now()),
+          status: const Value(MeetingStatus.discarded),
+        ),
+      );
+      return;
+    }
+
+    final endedAt = hasInFlightAudio ? (await file.stat()).modified : DateTime.now();
+    await _db.meetingsDao.updateMeeting(
+      LocalMeetingsCompanion(
+        id: Value(row.meetingId),
+        endedAt: Value(endedAt),
+        status: const Value(MeetingStatus.completed),
+      ),
+    );
+    await _db.recordingsDao.markRecordingFinished(recording.id);
+  }
+
+  Future<void> _recoverOrphanedNonStreaming({required RecordingRecoveryRow row}) async {
+    final file = File(row.filePath);
+    if (await file.exists()) {
+      final stat = await file.stat();
+      final approxDurationMs = stat.modified.difference(row.startedAt).inMilliseconds;
+      await _db.meetingsDao.updateMeeting(
+        LocalMeetingsCompanion(
+          id: Value(row.meetingId),
+          endedAt: Value(stat.modified),
+          status: const Value(MeetingStatus.completed),
+        ),
+      );
+      await _finalizeRecordingAndEnqueue(
+        meetingId: row.meetingId,
+        filePath: row.filePath,
+        durationMs: approxDurationMs < 0 ? 0 : approxDurationMs,
+        createdAt: stat.modified,
+      );
+    } else {
+      await _db.meetingsDao.updateMeeting(
+        LocalMeetingsCompanion(
+          id: Value(row.meetingId),
+          endedAt: Value(DateTime.now()),
+          status: const Value(MeetingStatus.discarded),
+        ),
+      );
     }
   }
 }

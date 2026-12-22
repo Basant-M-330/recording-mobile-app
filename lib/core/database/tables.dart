@@ -35,11 +35,53 @@ class LocalRecordings extends Table {
   DateTimeColumn get finalizedAt => dateTime().nullable()();
   TextColumn get audioId => text().nullable()();
 
+  // Streaming upload (chunked capture + upload while still recording).
+  // This row only exists from the start of capture, rather than only once
+  // stopped, when streaming is in use -- see RecordingRepository. isStreamed
+  // stays false, and the columns below stay null, for a recording that
+  // fell back to the old whole-file-at-the-end flow (e.g. no network at
+  // the moment recording started).
+  BoolColumn get isStreamed => boolean().withDefault(const Constant(false))();
+  // The backend's audio_id for this streaming upload, from
+  // POST /audio/streaming/start. Chunks upload against this id.
+  TextColumn get streamingAudioId => text().nullable()();
+  // True once the user has stopped (or a crash-recovery pass has
+  // finalized) capture, so every chunk that will ever exist for this
+  // recording has been enqueued. The chunk processor uses this, combined
+  // with every chunk reaching `uploaded`, to know it's safe to call
+  // finalize-stream.
+  BoolColumn get recordingFinished =>
+      boolean().withDefault(const Constant(false))();
+  // Set once finalize-stream has succeeded (or the backend reported it
+  // was already finalized) -- guards against calling it twice.
+  DateTimeColumn get streamingFinalizedAt => dateTime().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
 
 enum UploadStatus { queued, uploading, uploaded, failed }
+
+/// One chunk of a streaming (chunked-capture) recording -- the mobile-side
+/// mirror of the backend's AudioChunk. Each row is both "this chunk exists
+/// on disk" and "this chunk is queued for upload", drained by
+/// ChunkUploadQueueProcessor the same way UploadQueueEntries is drained by
+/// UploadQueueProcessor.
+class LocalAudioChunks extends Table {
+  TextColumn get id => text()();
+  TextColumn get recordingId => text().references(LocalRecordings, #id)();
+  IntColumn get chunkIndex => integer()();
+  TextColumn get filePath => text()();
+  TextColumn get status => textEnum<UploadStatus>()();
+  IntColumn get attempts => integer().withDefault(const Constant(0))();
+  DateTimeColumn get createdAt => dateTime()();
+  DateTimeColumn get lastAttemptAt => dateTime().nullable()();
+  DateTimeColumn get nextAttemptAt => dateTime().nullable()();
+  TextColumn get lastError => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
 
 /// One row per recording awaiting (or having completed) upload. The actual
 /// transfer mechanics (presigned URLs, S3) land in Phase 3 — this table and

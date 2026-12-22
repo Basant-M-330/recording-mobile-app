@@ -62,7 +62,52 @@ class MeetingsUploadApi {
   Future<void> completeUpload({required String audioId}) async {
     await _dio.post('/audio/complete-upload', data: {'audio_id': audioId});
   }
+
+  Future<String> startStreamingUpload({
+    required String backendMeetingId,
+    required String contentType,
+  }) async {
+    final response = await _dio.post(
+      '/audio/streaming/start',
+      data: {'meeting_id': backendMeetingId, 'content_type': contentType},
+    );
+    return response.data['audio_id'] as String;
+  }
+
+  Future<void> uploadChunk({
+    required String audioId,
+    required int chunkIndex,
+    required File file,
+    required String contentType,
+  }) async {
+    final formData = FormData.fromMap({
+      'chunk_index': chunkIndex,
+      'file': await MultipartFile.fromFile(file.path, contentType: DioMediaType.parse(contentType)),
+    });
+    await _dio.post('/audio/$audioId/chunks', data: formData);
+  }
+
+  /// A 409 here means the backend already considers this recording
+  /// finalized (e.g. a previous attempt's response was lost but the call
+  /// actually went through) -- treated as success by the caller, not
+  /// surfaced as [AlreadyFinalizedException] only where that distinction
+  /// matters.
+  Future<void> finalizeStream({required String audioId}) async {
+    try {
+      await _dio.post('/audio/$audioId/finalize-stream');
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 409) {
+        throw AlreadyFinalizedException();
+      }
+      rethrow;
+    }
+  }
 }
+
+/// Thrown by [MeetingsUploadApi.finalizeStream] when the backend reports
+/// (via 409) that this recording was already finalized -- callers should
+/// treat this the same as a successful finalize, not as a failure to retry.
+class AlreadyFinalizedException implements Exception {}
 
 class UploadUrlInfo {
   const UploadUrlInfo({required this.uploadUrl, required this.audioId});
