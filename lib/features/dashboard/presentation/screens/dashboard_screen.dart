@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../core/database/app_database.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/app_card.dart';
@@ -117,20 +118,54 @@ class DashboardScreen extends ConsumerWidget {
                 ),
               )
             else
-              AppCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final (index, meeting) in recentMeetings.take(3).indexed) ...[
-                      if (index > 0) const SizedBox(height: AppSpacing.sm),
-                      Text(
-                        meeting.title,
-                        style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
-                      ),
-                    ],
-                  ],
-                ),
+              for (final (index, meeting) in recentMeetings.take(3).indexed) ...[
+                if (index > 0) const SizedBox(height: AppSpacing.sm),
+                _RecentMeetingCard(meeting: meeting),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentMeetingCard extends StatelessWidget {
+  const _RecentMeetingCard({required this.meeting});
+
+  final LocalMeeting meeting;
+
+  String _formatDate(DateTime dt) {
+    final now = DateTime.now();
+    final isToday = dt.year == now.year && dt.month == now.month && dt.day == now.day;
+    final time = '${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+    return isToday ? 'Today, $time' : '${dt.month}/${dt.day}/${dt.year}, $time';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => context.push('/meetings/${meeting.id}'),
+      borderRadius: BorderRadius.circular(16),
+      child: AppCard(
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    meeting.title,
+                    style: const TextStyle(color: AppColors.text, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    _formatDate(meeting.startedAt),
+                    style: const TextStyle(color: AppColors.secondaryText, fontSize: 13),
+                  ),
+                ],
               ),
+            ),
+            const Icon(Icons.chevron_right_rounded, color: AppColors.secondaryText),
           ],
         ),
       ),
