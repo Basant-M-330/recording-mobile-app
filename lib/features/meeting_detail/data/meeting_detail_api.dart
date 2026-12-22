@@ -14,6 +14,16 @@ class MeetingDetailApi {
 
   final Dio _dio;
 
+  /// The meeting's current title on the backend -- may differ from what's
+  /// stored locally once the AI pipeline names it (see
+  /// docs/implementation_plan.md: the app no longer asks for a title up
+  /// front, so every meeting starts as "Untitled meeting" until this
+  /// catches up).
+  Future<String> getMeetingTitle(String meetingId) async {
+    final response = await _dio.get('/meetings/$meetingId');
+    return response.data['title'] as String;
+  }
+
   Future<List<TranscriptSegment>> getTranscript(String meetingId) async {
     final response = await _dio.get('/meetings/$meetingId/transcript');
     return (response.data as List)

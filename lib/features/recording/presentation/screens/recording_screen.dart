@@ -16,12 +16,15 @@ class RecordingScreen extends ConsumerStatefulWidget {
 }
 
 class _RecordingScreenState extends ConsumerState<RecordingScreen> {
-  final _titleController = TextEditingController();
-
   @override
-  void dispose() {
-    _titleController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    // No title prompt (see docs/implementation_plan.md): opening this
+    // screen starts recording immediately. The AI pipeline names the
+    // meeting later, once it has something to name it from.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(recordingControllerProvider.notifier).start('');
+    });
   }
 
   String _formatDuration(Duration d) {
@@ -69,19 +72,20 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (isIdle) ...[
-                TextField(
-                  controller: _titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Meeting title',
-                    hintText: 'e.g. Weekly sync',
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.xl),
                 const Spacer(),
-                PrimaryButton(
-                  label: 'Start recording',
-                  onPressed: () => controller.start(_titleController.text),
-                ),
+                if (state.errorMessage != null) ...[
+                  const Icon(Icons.mic_off_rounded, color: AppColors.danger, size: 48),
+                  const SizedBox(height: AppSpacing.md),
+                  Text(
+                    state.errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: AppColors.danger),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  PrimaryButton(label: 'Try again', onPressed: () => controller.start('')),
+                ] else
+                  const Center(child: CircularProgressIndicator(color: AppColors.primary)),
+                const Spacer(),
               ] else ...[
                 const SizedBox(height: AppSpacing.xl),
                 _RecordingIndicator(state: state),

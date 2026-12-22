@@ -21,6 +21,12 @@ class MeetingsDao extends DatabaseAccessor<AppDatabase> with _$MeetingsDaoMixin 
   Future<LocalMeeting?> getById(String id) =>
       (select(localMeetings)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  /// Reactive version of [getById] -- used where a row can change out from
+  /// under the screen showing it, e.g. the AI pipeline naming a meeting
+  /// after it finishes processing (see meeting_detail_providers.dart).
+  Stream<LocalMeeting?> watchById(String id) =>
+      (select(localMeetings)..where((t) => t.id.equals(id))).watchSingleOrNull();
+
   Future<void> setBackendId({required String id, required String backendId}) =>
       (update(localMeetings)..where((t) => t.id.equals(id)))
           .write(LocalMeetingsCompanion(backendId: Value(backendId)));

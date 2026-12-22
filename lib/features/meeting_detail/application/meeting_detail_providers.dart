@@ -1,6 +1,9 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:just_audio/just_audio.dart';
 
+import '../../../core/database/app_database.dart';
+import '../../../core/database/database_providers.dart';
 import '../../auth/application/auth_providers.dart';
 import '../data/meeting_detail_api.dart';
 import '../domain/meeting_speaker.dart';
@@ -25,6 +28,24 @@ final summaryProvider =
     FutureProvider.autoDispose.family<MeetingSummary?, String>((ref, meetingId) {
   return ref.watch(meetingDetailApiProvider).getSummary(meetingId);
 });
+
+/// Pulls the meeting's current title down from the backend and writes it
+/// into the local row -- fire-and-forget from the screen's point of view,
+/// since `localMeetingProvider` is a reactive stream and will pick up the
+/// write on its own. A no-op once the backend title has already landed
+/// locally (an idle meeting whose AI pipeline hasn't finished yet just
+/// gets the same "Untitled meeting" written back).
+final meetingTitleSyncProvider =
+    FutureProvider.autoDispose.family<void, ({String localMeetingId, String backendId})>(
+  (ref, ids) async {
+    final title = await ref.watch(meetingDetailApiProvider).getMeetingTitle(ids.backendId);
+    if (title.isEmpty) return;
+    await ref
+        .watch(appDatabaseProvider)
+        .meetingsDao
+        .updateMeeting(LocalMeetingsCompanion(id: Value(ids.localMeetingId), title: Value(title)));
+  },
+);
 
 class SpeakerEnrollmentController {
   SpeakerEnrollmentController(this._ref);

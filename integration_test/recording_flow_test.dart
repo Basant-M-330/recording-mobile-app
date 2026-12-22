@@ -84,12 +84,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Record meeting'), findsOneWidget);
 
-    final meetingTitle = 'Integration test meeting ${DateTime.now().millisecondsSinceEpoch}';
-    await tester.enterText(find.byType(TextField), meetingTitle);
-    await tester.tap(find.text('Start recording'));
-    // The permission check + repository call + native recorder start are
-    // all async and don't themselves drive Flutter frames; give them real
-    // time to complete rather than assuming one pump is enough.
+    // No title prompt anymore (see docs/implementation_plan.md): opening
+    // this screen starts recording on its own. The permission check +
+    // repository call + native recorder start are all async and don't
+    // themselves drive Flutter frames; give them real time to complete
+    // rather than assuming one pump is enough.
     await tester.pumpAndSettle(const Duration(seconds: 5));
 
     // Record for real for a few seconds -- real wall-clock time, not a
@@ -106,14 +105,20 @@ void main() {
 
     await tester.tap(find.text('See all'));
     await tester.pumpAndSettle();
-    expect(find.text(meetingTitle), findsOneWidget, reason: 'The recorded meeting should be in history.');
+    // No custom title to search for anymore -- every meeting starts out
+    // "Untitled meeting" until the AI pipeline names it (see
+    // docs/implementation_plan.md), so there may be several from earlier
+    // runs. The list orders newest first, so the one just recorded is the
+    // first match.
+    final recordedMeeting = find.text('Untitled meeting');
+    expect(recordedMeeting, findsAtLeastNWidgets(1), reason: 'The recorded meeting should be in history.');
 
     // Give the upload queue's real periodic tick (every 30s) a real chance
     // to drain to the real backend before checking sync status.
     await Future<void>.delayed(const Duration(seconds: 35));
     await tester.pumpAndSettle(const Duration(seconds: 10));
 
-    await tester.tap(find.text(meetingTitle));
+    await tester.tap(recordedMeeting.first);
     await tester.pumpAndSettle(const Duration(seconds: 10));
 
     expect(

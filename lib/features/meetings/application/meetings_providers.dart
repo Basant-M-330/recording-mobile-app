@@ -4,9 +4,11 @@ import '../../../core/database/app_database.dart';
 import '../../../core/database/database_providers.dart';
 
 /// The locally stored meeting row, keyed by its client-generated id --
-/// null while the lookup is running or if no such meeting exists.
-final localMeetingProvider = FutureProvider.autoDispose.family<LocalMeeting?, String>(
-  (ref, meetingId) => ref.watch(appDatabaseProvider).meetingsDao.getById(meetingId),
+/// null while the lookup is running or if no such meeting exists. Reactive,
+/// so e.g. an AI-generated title written back after processing shows up
+/// without the screen needing to re-fetch.
+final localMeetingProvider = StreamProvider.autoDispose.family<LocalMeeting?, String>(
+  (ref, meetingId) => ref.watch(appDatabaseProvider).meetingsDao.watchById(meetingId),
 );
 
 /// The locally stored recording for a meeting (one per meeting, Phase 5

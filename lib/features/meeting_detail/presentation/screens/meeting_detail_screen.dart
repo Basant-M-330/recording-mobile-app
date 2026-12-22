@@ -55,6 +55,13 @@ class MeetingDetailScreen extends ConsumerWidget {
 
           final audioId = localRecordingAsync.valueOrNull?.audioId;
 
+          // Fire-and-forget: pulls the AI-assigned title down once it
+          // exists. Errors are ignored here -- the local placeholder title
+          // just stays until the next time this screen opens.
+          ref.watch(
+            meetingTitleSyncProvider((localMeetingId: localMeetingId, backendId: backendId)),
+          );
+
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
@@ -167,27 +174,43 @@ class _SummarySection extends ConsumerWidget {
   }
 }
 
-class _SpeakersSection extends ConsumerWidget {
+class _SpeakersSection extends ConsumerStatefulWidget {
   const _SpeakersSection({required this.meetingId});
   final String meetingId;
 
-  Future<void> _showEnrollDialog(
-    BuildContext context,
-    WidgetRef ref,
-    MeetingSpeaker speaker,
-  ) async {
+  @override
+  ConsumerState<_SpeakersSection> createState() => _SpeakersSectionState();
+}
+
+class _SpeakersSectionState extends ConsumerState<_SpeakersSection> {
+  // Cluster labels already asked about (or in the middle of being asked
+  // about) this time the screen is open -- without this, every rebuild
+  // triggered by the dialog itself would just reopen it.
+  final Set<String> _prompted = {};
+  bool _isPrompting = false;
+
+  Future<void> _showEnrollDialog(MeetingSpeaker speaker) async {
     final controller = TextEditingController(text: speaker.voiceProfileName ?? '');
     final name = await showDialog<String>(
       context: context,
+      barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: Text('Label ${speaker.clusterLabel}'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'Person\'s name'),
+        title: const Text('Whose voice is this?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('A new voice (${speaker.clusterLabel}) was detected in this meeting.'),
+            const SizedBox(height: AppSpacing.sm),
+            TextField(
+              controller: controller,
+              autofocus: true,
+              decoration: const InputDecoration(hintText: 'Person\'s name'),
+            ),
+          ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Skip')),
           TextButton(
             onPressed: () => Navigator.pop(context, controller.text.trim()),
             child: const Text('Save'),
@@ -199,12 +222,12 @@ class _SpeakersSection extends ConsumerWidget {
 
     try {
       await ref.read(speakerEnrollmentControllerProvider).enroll(
-            meetingId: meetingId,
+            meetingId: widget.meetingId,
             clusterLabel: speaker.clusterLabel,
             name: name,
           );
     } catch (e) {
-      if (context.mounted) {
+      if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not save: $e')),
         );
@@ -212,9 +235,25 @@ class _SpeakersSection extends ConsumerWidget {
     }
   }
 
+  void _promptForUnmatchedSpeakers(List<MeetingSpeaker> speakers) {
+    final unmatched =
+        speakers.where((s) => s.voiceProfileName == null && !_prompted.contains(s.clusterLabel));
+    if (unmatched.isEmpty || _isPrompting) return;
+
+    _isPrompting = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      for (final speaker in unmatched) {
+        _prompted.add(speaker.clusterLabel);
+        if (!mounted) break;
+        await _showEnrollDialog(speaker);
+      }
+      _isPrompting = false;
+    });
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final speakersAsync = ref.watch(speakersProvider(meetingId));
+  Widget build(BuildContext context) {
+    final speakersAsync = ref.watch(speakersProvider(widget.meetingId));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,6 +278,7 @@ class _SpeakersSection extends ConsumerWidget {
                 ),
               );
             }
+            _promptForUnmatchedSpeakers(speakers);
             return AppCard(
               child: Column(
                 children: [
@@ -264,7 +304,7 @@ class _SpeakersSection extends ConsumerWidget {
                           ),
                         ),
                         TextButton(
-                          onPressed: () => _showEnrollDialog(context, ref, speaker),
+                          onPressed: () => _showEnrollDialog(speaker),
                           child: Text(speaker.voiceProfileName == null ? 'Label' : 'Relabel'),
                         ),
                       ],
