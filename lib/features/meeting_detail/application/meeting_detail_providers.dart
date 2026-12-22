@@ -161,3 +161,99 @@ final playbackControllerProvider =
     StateNotifierProvider.autoDispose.family<PlaybackController, PlaybackState, String>(
   (ref, audioId) => PlaybackController(ref, audioId),
 );
+
+/// Playback state for a speaker's voice-preview clip (see
+/// SpeakerSampleController). Unlike PlaybackState this fetches the sample
+/// lazily -- only once the user actually asks to listen -- since
+/// generating a sample means real ffmpeg work on the backend the first
+/// time it's requested for a given speaker.
+class SpeakerSampleState {
+  const SpeakerSampleState({
+    this.isLoading = false,
+    this.isPlaying = false,
+    this.unavailable = false,
+    this.error,
+  });
+
+  final bool isLoading;
+  final bool isPlaying;
+  final bool unavailable;
+  final String? error;
+
+  SpeakerSampleState copyWith({
+    bool? isLoading,
+    bool? isPlaying,
+    bool? unavailable,
+    String? error,
+  }) {
+    return SpeakerSampleState(
+      isLoading: isLoading ?? this.isLoading,
+      isPlaying: isPlaying ?? this.isPlaying,
+      unavailable: unavailable ?? this.unavailable,
+      error: error,
+    );
+  }
+}
+
+class SpeakerSampleController extends StateNotifier<SpeakerSampleState> {
+  SpeakerSampleController(this._ref, this._meetingId, this._clusterLabel)
+      : super(const SpeakerSampleState());
+
+  final Ref _ref;
+  final String _meetingId;
+  final String _clusterLabel;
+  final AudioPlayer _player = AudioPlayer();
+  String? _loadedUrl;
+
+  /// Toggles play/pause. Fetches the sample URL (and asks the backend to
+  /// generate the clip, if nobody's asked for this speaker yet) on the
+  /// first tap only -- later taps just toggle the already-loaded player.
+  Future<void> toggle() async {
+    if (state.isPlaying) {
+      await _player.pause();
+      return;
+    }
+    if (_loadedUrl != null) {
+      await _player.play();
+      return;
+    }
+
+    state = state.copyWith(isLoading: true, error: null);
+    try {
+      final url = await _ref.read(meetingDetailApiProvider).getSpeakerSampleUrl(
+            meetingId: _meetingId,
+            clusterLabel: _clusterLabel,
+          );
+      if (url == null) {
+        state = state.copyWith(isLoading: false, unavailable: true);
+        return;
+      }
+      _loadedUrl = url;
+      await _player.setUrl(url);
+      _player.playerStateStream.listen((s) {
+        if (mounted) {
+          state = state.copyWith(isPlaying: s.playing);
+          if (s.processingState == ProcessingState.completed) {
+            _player.seek(Duration.zero);
+            state = state.copyWith(isPlaying: false);
+          }
+        }
+      });
+      state = state.copyWith(isLoading: false);
+      await _player.play();
+    } catch (e) {
+      state = state.copyWith(isLoading: false, error: e.toString());
+    }
+  }
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+}
+
+final speakerSampleControllerProvider = StateNotifierProvider.autoDispose
+    .family<SpeakerSampleController, SpeakerSampleState, ({String meetingId, String clusterLabel})>(
+  (ref, ids) => SpeakerSampleController(ref, ids.meetingId, ids.clusterLabel),
+);

@@ -202,6 +202,8 @@ class _SpeakersSectionState extends ConsumerState<_SpeakersSection> {
           children: [
             Text('A new voice (${speaker.clusterLabel}) was detected in this meeting.'),
             const SizedBox(height: AppSpacing.sm),
+            _SpeakerSampleButton(meetingId: widget.meetingId, clusterLabel: speaker.clusterLabel),
+            const SizedBox(height: AppSpacing.sm),
             TextField(
               controller: controller,
               autofocus: true,
@@ -316,6 +318,50 @@ class _SpeakersSectionState extends ConsumerState<_SpeakersSection> {
           },
         ),
       ],
+    );
+  }
+}
+
+/// A "play sample" control for the enroll/relabel dialog -- lets the user
+/// hear a short clip of this speaker's actual voice before naming them,
+/// instead of guessing from a bare cluster label. Fetches (and, on the
+/// backend's first request for this speaker, generates) the clip lazily,
+/// only once tapped.
+class _SpeakerSampleButton extends ConsumerWidget {
+  const _SpeakerSampleButton({required this.meetingId, required this.clusterLabel});
+
+  final String meetingId;
+  final String clusterLabel;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ids = (meetingId: meetingId, clusterLabel: clusterLabel);
+    final state = ref.watch(speakerSampleControllerProvider(ids));
+    final controller = ref.read(speakerSampleControllerProvider(ids).notifier);
+
+    if (state.unavailable) {
+      return const Text(
+        'No voice sample available yet',
+        style: TextStyle(color: AppColors.secondaryText, fontStyle: FontStyle.italic),
+      );
+    }
+    if (state.error != null) {
+      return Text(
+        'Could not load sample: ${state.error}',
+        style: const TextStyle(color: AppColors.danger),
+      );
+    }
+
+    return TextButton.icon(
+      onPressed: state.isLoading ? null : controller.toggle,
+      icon: state.isLoading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.primary),
+            )
+          : Icon(state.isPlaying ? Icons.pause : Icons.play_arrow),
+      label: Text(state.isPlaying ? 'Playing...' : 'Play sample'),
     );
   }
 }

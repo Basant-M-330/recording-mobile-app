@@ -76,4 +76,21 @@ class MeetingDetailApi {
       rethrow;
     }
   }
+
+  /// A short clip of this speaker's own voice, so the user can listen
+  /// before naming them. Returns null when no preview is available yet
+  /// (backend responds 404 -- no transcript segment to cut one from, or
+  /// the recording isn't verified yet) rather than throwing.
+  Future<String?> getSpeakerSampleUrl({
+    required String meetingId,
+    required String clusterLabel,
+  }) async {
+    try {
+      final response = await _dio.get('/meetings/$meetingId/speakers/$clusterLabel/sample');
+      return response.data['sample_url'] as String;
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return null;
+      rethrow;
+    }
+  }
 }
