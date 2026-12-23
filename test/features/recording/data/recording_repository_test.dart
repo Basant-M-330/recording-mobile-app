@@ -225,6 +225,7 @@ void main() {
 
     final updatedRecording = await db.recordingsDao.getById(recording.id);
     expect(updatedRecording!.recordingFinished, isTrue);
+    expect(updatedRecording.durationMs, 5000);
 
     final chunks = await db.audioChunksDao.listForRecording(recording.id);
     expect(chunks, hasLength(1));

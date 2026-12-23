@@ -5,6 +5,7 @@ import 'package:just_audio/just_audio.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_providers.dart';
 import '../../auth/application/auth_providers.dart';
+import '../../voice_library/application/voice_library_providers.dart';
 import '../data/meeting_detail_api.dart';
 import '../domain/meeting_speaker.dart';
 import '../domain/meeting_summary.dart';
@@ -65,6 +66,10 @@ class SpeakerEnrollmentController {
     // clusters, if this created a new profile other clusters could later
     // match) only reflects the enrollment once re-fetched.
     _ref.invalidate(speakersProvider(meetingId));
+    // Enrolling creates or updates a voice profile server-side -- the
+    // dashboard/voice library's count of saved voices is wrong until this
+    // is re-fetched too.
+    _ref.invalidate(voiceProfilesProvider);
   }
 }
 

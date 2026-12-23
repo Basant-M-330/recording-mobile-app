@@ -43,6 +43,10 @@ class RecordingsDao extends DatabaseAccessor<AppDatabase> with _$RecordingsDaoMi
       (update(localRecordings)..where((t) => t.id.equals(id)))
           .write(const LocalRecordingsCompanion(recordingFinished: Value(true)));
 
+  Future<void> setDurationMs({required String id, required int durationMs}) =>
+      (update(localRecordings)..where((t) => t.id.equals(id)))
+          .write(LocalRecordingsCompanion(durationMs: Value(durationMs)));
+
   Future<void> markStreamingFinalized(String id) =>
       (update(localRecordings)..where((t) => t.id.equals(id)))
           .write(LocalRecordingsCompanion(streamingFinalizedAt: Value(DateTime.now())));

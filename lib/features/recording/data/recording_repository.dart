@@ -263,7 +263,7 @@ class RecordingRepository {
     final session = _streaming.remove(meetingId);
 
     if (session != null) {
-      await _stopStreamingSession(session);
+      await _stopStreamingSession(session, elapsedMs: elapsedMs);
     } else {
       await _stopNonStreaming(meetingId: meetingId, elapsedMs: elapsedMs, endedAt: endedAt);
     }
@@ -278,7 +278,7 @@ class RecordingRepository {
     await _db.recordingRecoveryDao.clear(meetingId);
   }
 
-  Future<void> _stopStreamingSession(_StreamingSession session) async {
+  Future<void> _stopStreamingSession(_StreamingSession session, {required int elapsedMs}) async {
     session.stopped = true;
     session.rotationTimer?.cancel();
 
@@ -298,6 +298,10 @@ class RecordingRepository {
     }
 
     await _db.recordingsDao.markRecordingFinished(session.recordingId);
+    // Chunk rotation never tracks the recording's total length anywhere --
+    // without this, a streamed recording's local row keeps durationMs null
+    // forever and never counts toward the dashboard's "Recorded time".
+    await _db.recordingsDao.setDurationMs(id: session.recordingId, durationMs: elapsedMs);
   }
 
   Future<void> _stopNonStreaming({
