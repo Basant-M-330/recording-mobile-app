@@ -181,8 +181,19 @@ class RecordingRepository {
     }
 
     final finishedIndex = session.nextChunkIndex - 1;
+    final finishedUsable = finishedPath != null && await _isUsableChunkFile(finishedPath);
+
+    // A segment whose capture failed (stop() threw) or produced an empty
+    // file never gets an index of its own. The backend finalizes chunks
+    // in index order and, by the time it's asked to, the app already
+    // believes every chunk it knows about has uploaded -- so a gap left
+    // here would be permanent, and finalize would have nothing left to
+    // wait for. Reusing the same index for the next segment keeps the
+    // sequence contiguous, at the cost of losing just that one segment's
+    // audio (same loss that already happens today, just without the
+    // permanently-stuck recording).
+    final nextIndex = finishedUsable ? session.nextChunkIndex : finishedIndex;
     final dir = await _recordingsDir();
-    final nextIndex = session.nextChunkIndex;
     final nextPath = _chunkPath(dir, meetingId, nextIndex);
 
     try {
@@ -199,7 +210,7 @@ class RecordingRepository {
       startedAt: DateTime.now(),
     );
 
-    if (finishedPath != null) {
+    if (finishedUsable) {
       await _enqueueChunk(session: session, filePath: finishedPath, chunkIndex: finishedIndex);
     }
 
@@ -207,6 +218,11 @@ class RecordingRepository {
     if (!session.stopped) {
       session.rotationTimer = Timer(_chunkRotationInterval, () => _rotateChunk(meetingId));
     }
+  }
+
+  Future<bool> _isUsableChunkFile(String path) async {
+    final file = File(path);
+    return await file.exists() && await file.length() > 0;
   }
 
   Future<void> _enqueueChunk({

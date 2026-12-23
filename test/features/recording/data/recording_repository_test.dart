@@ -296,6 +296,49 @@ void main() {
     expect(updatedRecording!.recordingFinished, isTrue);
   });
 
+  test('a rotation whose stop() fails does not leave a gap in chunk indices', () async {
+    // Regression test: the backend's finalize-stream used to require chunk
+    // indices to be perfectly contiguous from 0, and a recorder.stop()
+    // failure mid-recording used to burn an index without ever enqueuing
+    // a chunk for it -- permanently stuck finalize, retried forever. The
+    // fix is to reuse a failed segment's index for the next one instead.
+    stubSuccessfulRegistration();
+    final paths = <String>[];
+    when(() => recorder.start(filePath: any(named: 'filePath'))).thenAnswer((invocation) async {
+      final path = invocation.namedArguments[#filePath] as String;
+      paths.add(path);
+      File(path).writeAsBytesSync([1, 2, 3]);
+    });
+
+    var stopCalls = 0;
+    when(() => recorder.stop()).thenAnswer((_) async {
+      stopCalls++;
+      // The second rotation's stop() fails outright, as if the recorder
+      // threw -- no file comes back for that segment.
+      if (stopCalls == 2) return null;
+      return paths.isEmpty ? null : paths.last;
+    });
+
+    final fastRepository = RecordingRepository(
+      database: db,
+      recorder: recorder,
+      uploadApi: uploadApi,
+      recordingsDirResolver: () async => tempDir,
+      chunkRotationInterval: const Duration(milliseconds: 20),
+    );
+
+    final active = await fastRepository.startRecording('Standup');
+    final recording = await waitForStreamingRecording(active.meetingId);
+
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    await fastRepository.stopAndEnqueue(meetingId: active.meetingId, elapsedMs: 200);
+
+    final chunks = await db.audioChunksDao.listForRecording(recording.id);
+    expect(chunks, isNotEmpty);
+    final indices = chunks.map((c) => c.chunkIndex).toList();
+    expect(indices, List<int>.generate(indices.length, (i) => i));
+  });
+
   test('discard during a streaming recording deletes the in-flight chunk file and any queued rows', () async {
     stubSuccessfulRegistration();
     String? currentPath;
