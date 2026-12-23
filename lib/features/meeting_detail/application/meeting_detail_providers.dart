@@ -25,6 +25,16 @@ final speakersProvider =
   return ref.watch(meetingDetailApiProvider).getSpeakers(meetingId);
 });
 
+/// The AI pipeline's own progress (queued/validating/.../completed/failed)
+/// for this recording's audio -- see MeetingDetailScreen.noSpeechDetected,
+/// which uses this to tell "still processing" apart from "finished, but
+/// found nothing to transcribe" instead of leaving every empty section
+/// sounding like it might just still be running.
+final processingStatusProvider =
+    FutureProvider.autoDispose.family<String?, String>((ref, audioId) {
+  return ref.watch(meetingDetailApiProvider).getProcessingStatus(audioId);
+});
+
 final summaryProvider =
     FutureProvider.autoDispose.family<MeetingSummary?, String>((ref, meetingId) {
   return ref.watch(meetingDetailApiProvider).getSummary(meetingId);

@@ -24,6 +24,16 @@ class MeetingDetailApi {
     return response.data['title'] as String;
   }
 
+  /// The AI pipeline's own progress for this recording (queued,
+  /// validating, awaiting_ai_pipeline, processing_ai, completed, failed)
+  /// -- distinct from the transcript/summary/speakers themselves being
+  /// empty, which this lets callers tell apart from "still running" (see
+  /// MeetingDetailScreen's noSpeechDetected).
+  Future<String?> getProcessingStatus(String audioId) async {
+    final response = await _dio.get('/audio/$audioId/status');
+    return response.data['processing_status'] as String?;
+  }
+
   Future<List<TranscriptSegment>> getTranscript(String meetingId) async {
     final response = await _dio.get('/meetings/$meetingId/transcript');
     return (response.data as List)

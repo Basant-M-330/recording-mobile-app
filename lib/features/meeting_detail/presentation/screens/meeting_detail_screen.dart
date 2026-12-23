@@ -36,7 +36,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
   Timer? _pollTimer;
   String? _polledBackendId;
 
-  void _ensurePolling(String backendId) {
+  void _ensurePolling(String backendId, String? audioId) {
     if (_polledBackendId == backendId) return;
     _polledBackendId = backendId;
     _pollTimer?.cancel();
@@ -44,6 +44,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
       ref.invalidate(summaryProvider(backendId));
       ref.invalidate(speakersProvider(backendId));
       ref.invalidate(transcriptProvider(backendId));
+      if (audioId != null) ref.invalidate(processingStatusProvider(audioId));
       ref.invalidate(
         meetingTitleSyncProvider((localMeetingId: widget.localMeetingId, backendId: backendId)),
       );
@@ -97,7 +98,7 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
           final localRecording = localRecordingAsync.valueOrNull;
           final audioId = localRecording?.audioId ?? localRecording?.streamingAudioId;
 
-          _ensurePolling(backendId);
+          _ensurePolling(backendId, audioId);
 
           // Fire-and-forget: pulls the AI-assigned title down once it
           // exists. Errors are ignored here -- the local placeholder title
@@ -106,6 +107,16 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
             meetingTitleSyncProvider((localMeetingId: widget.localMeetingId, backendId: backendId)),
           );
 
+          // Tells "still processing" apart from "the pipeline finished but
+          // there was nothing to transcribe" (quiet audio, no real speech)
+          // -- otherwise every empty section below would honestly, but
+          // unhelpfully, keep saying "may still be processing" forever.
+          final processingStatus =
+              audioId != null ? ref.watch(processingStatusProvider(audioId)).valueOrNull : null;
+          final pipelineDone = processingStatus == 'completed' || processingStatus == 'failed';
+          final transcript = ref.watch(transcriptProvider(backendId)).valueOrNull;
+          final noSpeechDetected = pipelineDone && (transcript?.isEmpty ?? false);
+
           return ListView(
             padding: const EdgeInsets.all(AppSpacing.lg),
             children: [
@@ -113,11 +124,11 @@ class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
                 PlaybackBar(audioId: audioId),
                 const SizedBox(height: AppSpacing.lg),
               ],
-              _SummarySection(meetingId: backendId),
+              _SummarySection(meetingId: backendId, noSpeechDetected: noSpeechDetected),
               const SizedBox(height: AppSpacing.lg),
-              _SpeakersSection(meetingId: backendId),
+              _SpeakersSection(meetingId: backendId, noSpeechDetected: noSpeechDetected),
               const SizedBox(height: AppSpacing.lg),
-              _TranscriptSection(meetingId: backendId),
+              _TranscriptSection(meetingId: backendId, noSpeechDetected: noSpeechDetected),
             ],
           );
         },
@@ -146,8 +157,9 @@ class _SectionHeading extends StatelessWidget {
 }
 
 class _SummarySection extends ConsumerWidget {
-  const _SummarySection({required this.meetingId});
+  const _SummarySection({required this.meetingId, required this.noSpeechDetected});
   final String meetingId;
+  final bool noSpeechDetected;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -169,11 +181,14 @@ class _SummarySection extends ConsumerWidget {
           ),
           data: (summary) {
             if (summary == null) {
-              return const AppCard(
+              return AppCard(
                 child: Text(
-                  'No summary yet -- it may still be processing, or '
-                  'summarization isn\'t configured for this meeting.',
-                  style: TextStyle(color: AppColors.secondaryText),
+                  noSpeechDetected
+                      ? 'The voice wasn\'t recorded clearly enough to summarize -- try '
+                          'recording again closer to the microphone, or in a quieter spot.'
+                      : 'No summary yet -- it may still be processing, or '
+                          'summarization isn\'t configured for this meeting.',
+                  style: const TextStyle(color: AppColors.secondaryText),
                 ),
               );
             }
@@ -219,8 +234,9 @@ class _SummarySection extends ConsumerWidget {
 }
 
 class _SpeakersSection extends ConsumerStatefulWidget {
-  const _SpeakersSection({required this.meetingId});
+  const _SpeakersSection({required this.meetingId, required this.noSpeechDetected});
   final String meetingId;
+  final bool noSpeechDetected;
 
   @override
   ConsumerState<_SpeakersSection> createState() => _SpeakersSectionState();
@@ -317,10 +333,13 @@ class _SpeakersSectionState extends ConsumerState<_SpeakersSection> {
           ),
           data: (speakers) {
             if (speakers.isEmpty) {
-              return const AppCard(
+              return AppCard(
                 child: Text(
-                  'No speakers detected yet -- processing may still be running.',
-                  style: TextStyle(color: AppColors.secondaryText),
+                  widget.noSpeechDetected
+                      ? 'The voice wasn\'t recorded clearly enough to detect any speakers -- '
+                          'try recording again closer to the microphone, or in a quieter spot.'
+                      : 'No speakers detected yet -- processing may still be running.',
+                  style: const TextStyle(color: AppColors.secondaryText),
                 ),
               );
             }
@@ -411,8 +430,9 @@ class _SpeakerSampleButton extends ConsumerWidget {
 }
 
 class _TranscriptSection extends ConsumerWidget {
-  const _TranscriptSection({required this.meetingId});
+  const _TranscriptSection({required this.meetingId, required this.noSpeechDetected});
   final String meetingId;
+  final bool noSpeechDetected;
 
   String _formatTimestamp(int ms) {
     final d = Duration(milliseconds: ms);
@@ -442,11 +462,14 @@ class _TranscriptSection extends ConsumerWidget {
           ),
           data: (segments) {
             if (segments.isEmpty) {
-              return const AppCard(
+              return AppCard(
                 child: Text(
-                  'No transcript yet -- processing may still be running, or '
-                  'nothing was transcribable in this recording.',
-                  style: TextStyle(color: AppColors.secondaryText),
+                  noSpeechDetected
+                      ? 'The voice wasn\'t recorded clearly enough to transcribe -- try '
+                          'recording again closer to the microphone, or in a quieter spot.'
+                      : 'No transcript yet -- processing may still be running, or '
+                          'nothing was transcribable in this recording.',
+                  style: const TextStyle(color: AppColors.secondaryText),
                 ),
               );
             }
