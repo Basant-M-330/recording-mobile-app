@@ -96,12 +96,27 @@ class ChunkUploadQueueProcessor {
       if (remaining > 0) continue;
 
       try {
-        await _uploadApi.finalizeStream(audioId: recording.streamingAudioId!);
-        await _db.recordingsDao.markStreamingFinalized(recording.id);
-      } on AlreadyFinalizedException {
+        try {
+          await _uploadApi.finalizeStream(audioId: recording.streamingAudioId!);
+        } on AlreadyFinalizedException {
+          // Fine -- still need to confirm the meeting is marked complete
+          // below, in case that part failed on a previous attempt.
+        }
+
+        // registerMeeting runs at the *start* of a streaming recording
+        // (before ended_at is known) and never again, so nothing else
+        // ever tells the backend this meeting actually finished -- its
+        // status would stay "recording" forever without this call.
+        final meeting = await _db.meetingsDao.getById(recording.meetingId);
+        if (meeting?.backendId != null) {
+          await _uploadApi.completeMeeting(backendMeetingId: meeting!.backendId!);
+        }
+
         await _db.recordingsDao.markStreamingFinalized(recording.id);
       } catch (_) {
-        // Leave streamingFinalizedAt null -- retried on the next drain.
+        // Leave streamingFinalizedAt null -- both calls above are
+        // idempotent, so retrying the whole thing on the next drain is
+        // always safe.
       }
     }
   }

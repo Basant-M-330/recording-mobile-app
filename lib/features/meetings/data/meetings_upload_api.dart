@@ -102,6 +102,16 @@ class MeetingsUploadApi {
       rethrow;
     }
   }
+
+  /// For a streaming recording, registerMeeting is called right at the
+  /// start of capture (so chunks have somewhere to upload against) --
+  /// before ended_at is known, and registerMeeting is a no-op on a
+  /// meeting that already exists. Nothing else ever tells the backend
+  /// the meeting actually finished, so its status would stay "recording"
+  /// forever without this call (idempotent: safe to call again).
+  Future<void> completeMeeting({required String backendMeetingId}) async {
+    await _dio.post('/meetings/$backendMeetingId/complete');
+  }
 }
 
 /// Thrown by [MeetingsUploadApi.finalizeStream] when the backend reports

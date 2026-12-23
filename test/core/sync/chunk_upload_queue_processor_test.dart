@@ -52,6 +52,7 @@ void main() {
       ),
     );
     await db.recordingsDao.setStreaming(id: 'r1', streamingAudioId: 'audio-1');
+    await db.meetingsDao.setBackendId(id: 'm1', backendId: 'backend-m1');
   });
 
   tearDown(() async {
@@ -123,12 +124,50 @@ void main() {
       ),
     ).thenAnswer((_) async {});
     when(() => uploadApi.finalizeStream(audioId: any(named: 'audioId'))).thenAnswer((_) async {});
+    when(() => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')))
+        .thenAnswer((_) async {});
 
     await processor.processQueueOnce();
 
     verify(() => uploadApi.finalizeStream(audioId: 'audio-1')).called(1);
     final recording = await db.recordingsDao.getById('r1');
     expect(recording!.streamingFinalizedAt, isNotNull);
+  });
+
+  test('finalize-stream also marks the meeting complete on the backend', () async {
+    // registerMeeting only ever runs at the *start* of a streaming
+    // recording, before ended_at is known -- nothing else tells the
+    // backend the meeting finished without this call.
+    await db.recordingsDao.markRecordingFinished('r1');
+    await enqueueChunk('c1', 0);
+    when(
+      () => uploadApi.uploadChunk(
+        audioId: any(named: 'audioId'),
+        chunkIndex: any(named: 'chunkIndex'),
+        file: any(named: 'file'),
+        contentType: any(named: 'contentType'),
+      ),
+    ).thenAnswer((_) async {});
+    when(() => uploadApi.finalizeStream(audioId: any(named: 'audioId'))).thenAnswer((_) async {});
+    when(() => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')))
+        .thenAnswer((_) async {});
+
+    await processor.processQueueOnce();
+
+    verify(() => uploadApi.completeMeeting(backendMeetingId: 'backend-m1')).called(1);
+  });
+
+  test('a completeMeeting failure leaves streamingFinalizedAt null for a later retry', () async {
+    await db.recordingsDao.markRecordingFinished('r1');
+    await enqueueChunk('c1', 0, status: UploadStatus.uploaded);
+    when(() => uploadApi.finalizeStream(audioId: any(named: 'audioId'))).thenAnswer((_) async {});
+    when(() => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')))
+        .thenThrow(Exception('network error'));
+
+    await processor.processQueueOnce();
+
+    final recording = await db.recordingsDao.getById('r1');
+    expect(recording!.streamingFinalizedAt, isNull);
   });
 
   test('finalize-stream is not called while a chunk is still uploading/queued', () async {
@@ -147,6 +186,8 @@ void main() {
     await enqueueChunk('c1', 0, status: UploadStatus.uploaded);
     when(() => uploadApi.finalizeStream(audioId: any(named: 'audioId')))
         .thenThrow(AlreadyFinalizedException());
+    when(() => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')))
+        .thenAnswer((_) async {});
 
     await processor.processQueueOnce();
 
