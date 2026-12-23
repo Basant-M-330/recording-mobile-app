@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -14,15 +16,50 @@ import '../widgets/playback_bar.dart';
 /// Keyed by the *local* meeting id -- the backend id and audio id are
 /// looked up from the local database, since they may not exist yet if
 /// the meeting hasn't synced/uploaded.
-class MeetingDetailScreen extends ConsumerWidget {
+class MeetingDetailScreen extends ConsumerStatefulWidget {
   const MeetingDetailScreen({super.key, required this.localMeetingId});
 
   final String localMeetingId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final localMeetingAsync = ref.watch(localMeetingProvider(localMeetingId));
-    final localRecordingAsync = ref.watch(localRecordingForMeetingProvider(localMeetingId));
+  ConsumerState<MeetingDetailScreen> createState() => _MeetingDetailScreenState();
+}
+
+class _MeetingDetailScreenState extends ConsumerState<MeetingDetailScreen> {
+  // The AI pipeline (diarization, transcription, summarization) keeps
+  // running after this screen is already open -- title/summary/speakers
+  // are each a one-shot fetch (FutureProvider.autoDispose), so without
+  // this they'd keep showing "still processing" forever once the pipeline
+  // actually finishes, until the user backs out and reopens the screen.
+  // Re-fetching every few seconds while the screen is open is cheap and
+  // means results just appear once they're ready.
+  Timer? _pollTimer;
+  String? _polledBackendId;
+
+  void _ensurePolling(String backendId) {
+    if (_polledBackendId == backendId) return;
+    _polledBackendId = backendId;
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      ref.invalidate(summaryProvider(backendId));
+      ref.invalidate(speakersProvider(backendId));
+      ref.invalidate(transcriptProvider(backendId));
+      ref.invalidate(
+        meetingTitleSyncProvider((localMeetingId: widget.localMeetingId, backendId: backendId)),
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final localMeetingAsync = ref.watch(localMeetingProvider(widget.localMeetingId));
+    final localRecordingAsync = ref.watch(localRecordingForMeetingProvider(widget.localMeetingId));
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -53,13 +90,20 @@ class MeetingDetailScreen extends ConsumerWidget {
             );
           }
 
-          final audioId = localRecordingAsync.valueOrNull?.audioId;
+          // A streamed (chunked-capture) recording never gets a plain
+          // audioId -- only streamingAudioId is set, by setStreaming. Both
+          // name the same kind of backend upload id as far as playback is
+          // concerned, so either one is fine to play back.
+          final localRecording = localRecordingAsync.valueOrNull;
+          final audioId = localRecording?.audioId ?? localRecording?.streamingAudioId;
+
+          _ensurePolling(backendId);
 
           // Fire-and-forget: pulls the AI-assigned title down once it
           // exists. Errors are ignored here -- the local placeholder title
           // just stays until the next time this screen opens.
           ref.watch(
-            meetingTitleSyncProvider((localMeetingId: localMeetingId, backendId: backendId)),
+            meetingTitleSyncProvider((localMeetingId: widget.localMeetingId, backendId: backendId)),
           );
 
           return ListView(
