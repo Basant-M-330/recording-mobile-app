@@ -9,8 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:mobile/app/app.dart';
-import 'package:mobile/core/config/app_config.dart';
+import 'package:meetmind/app/app.dart';
+import 'package:meetmind/core/config/app_config.dart';
 
 import 'test_helpers.dart';
 

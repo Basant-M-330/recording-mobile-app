@@ -3,11 +3,11 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/core/database/app_database.dart';
-import 'package:mobile/core/database/tables.dart';
-import 'package:mobile/features/meetings/data/meetings_upload_api.dart';
-import 'package:mobile/features/recording/data/audio_recorder_service.dart';
-import 'package:mobile/features/recording/data/recording_repository.dart';
+import 'package:meetmind/core/database/app_database.dart';
+import 'package:meetmind/core/database/tables.dart';
+import 'package:meetmind/features/meetings/data/meetings_upload_api.dart';
+import 'package:meetmind/features/recording/data/audio_recorder_service.dart';
+import 'package:meetmind/features/recording/data/recording_repository.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockAudioRecorderService extends Mock implements AudioRecorderService {}

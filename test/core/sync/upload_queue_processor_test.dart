@@ -2,11 +2,11 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/core/connectivity/connectivity_service.dart';
-import 'package:mobile/core/database/app_database.dart';
-import 'package:mobile/core/database/tables.dart';
-import 'package:mobile/core/sync/upload_queue_processor.dart';
-import 'package:mobile/features/meetings/data/meetings_upload_api.dart';
+import 'package:meetmind/core/connectivity/connectivity_service.dart';
+import 'package:meetmind/core/database/app_database.dart';
+import 'package:meetmind/core/database/tables.dart';
+import 'package:meetmind/core/sync/upload_queue_processor.dart';
+import 'package:meetmind/features/meetings/data/meetings_upload_api.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockMeetingsUploadApi extends Mock implements MeetingsUploadApi {}

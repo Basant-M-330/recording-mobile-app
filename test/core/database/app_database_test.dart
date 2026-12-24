@@ -1,7 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobile/core/database/app_database.dart';
-import 'package:mobile/core/database/tables.dart';
+import 'package:meetmind/core/database/app_database.dart';
+import 'package:meetmind/core/database/tables.dart';
 
 void main() {
   late AppDatabase db;

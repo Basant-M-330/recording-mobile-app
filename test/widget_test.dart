@@ -6,9 +6,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:mobile/core/theme/app_theme.dart';
-import 'package:mobile/features/auth/presentation/screens/login_screen.dart';
-import 'package:mobile/features/auth/presentation/screens/onboarding_screen.dart';
+import 'package:meetmind/core/theme/app_theme.dart';
+import 'package:meetmind/features/auth/presentation/screens/login_screen.dart';
+import 'package:meetmind/features/auth/presentation/screens/onboarding_screen.dart';
 
 void main() {
   testWidgets('Onboarding shows the first page', (tester) async {
