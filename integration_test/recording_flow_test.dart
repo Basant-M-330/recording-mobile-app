@@ -13,7 +13,7 @@
 // within ~3 seconds of the app launching -- before any Flutter frame
 // renders, and before any UI tap -- and it does this on every launch
 // regardless of `xcrun simctl privacy <device-id> grant microphone
-// com.meetmind.ai.mobile`, even though that grant is confirmed to have
+// com.meetmind.enpointe`, even though that grant is confirmed to have
 // taken effect in the simulator's own TCC.db (auth_value=2, "Allowed").
 // Nothing in this app's Dart code requests microphone access at startup
 // (the only `hasPermission()`/`start()` call sites are inside the
