@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/tables.dart';
+import '../../../core/sync/chunk_upload_queue_processor.dart';
 import '../../meetings/data/meetings_upload_api.dart';
 import 'audio_recorder_service.dart';
 
@@ -23,8 +24,15 @@ class ActiveRecording {
 /// How often an in-progress streaming recording rotates to a new chunk
 /// file. Long enough that per-chunk overhead (the stop/start gap, one HTTP
 /// request) stays small relative to the chunk; short enough that most of
-/// the transcript is ready well before the user stops recording.
-const _defaultChunkRotationInterval = Duration(seconds: 20);
+/// the transcript is ready well before the user stops recording -- and,
+/// now that there's a live transcript view, short enough that each line
+/// shows up soon after it's spoken. 8s is the chunk size the backend's
+/// own per-chunk transcribe+diarize latency was measured against (see
+/// workers/celery_app.py on the backend): shorter chunks pay a bigger
+/// share of transcription/diarization's fixed per-call overhead for no
+/// latency benefit, since a single worker processes one chunk at a time
+/// either way.
+const _defaultChunkRotationInterval = Duration(seconds: 8);
 
 /// Tracks an in-progress streaming (chunked-capture) recording. Lives only
 /// in memory -- if the process dies mid-recording, recoverOrphanedRecordings
@@ -58,16 +66,19 @@ class RecordingRepository {
     required AppDatabase database,
     required AudioRecorderService recorder,
     required MeetingsUploadApi uploadApi,
+    required ChunkUploadQueueProcessor chunkUploadQueueProcessor,
     Future<Directory> Function()? recordingsDirResolver,
     Duration chunkRotationInterval = _defaultChunkRotationInterval,
   })  : _db = database,
         _recorder = recorder,
         _uploadApi = uploadApi,
+        _chunkUploadQueueProcessor = chunkUploadQueueProcessor,
         _recordingsDirResolver = recordingsDirResolver ?? _defaultRecordingsDir,
         _chunkRotationInterval = chunkRotationInterval;
 
   final AppDatabase _db;
   final AudioRecorderService _recorder;
+  final ChunkUploadQueueProcessor _chunkUploadQueueProcessor;
   final MeetingsUploadApi _uploadApi;
   final Future<Directory> Function() _recordingsDirResolver;
   final Duration _chunkRotationInterval;
@@ -143,9 +154,29 @@ class RecordingRepository {
       );
 
       // The recording may have already been stopped/discarded while we
-      // were waiting on the network -- don't resurrect it.
+      // were waiting on the network -- don't resurrect it. But the two
+      // calls above just told the backend this meeting exists and has a
+      // streaming upload pending, so bailing out here silently would
+      // leave it stuck at status=recording forever: nothing else ever
+      // tells the backend this meeting is done, since no chunk will ever
+      // be enqueued for a streaming session that's never created (see
+      // MeetingsUploadApi.completeMeeting's docstring). If the user
+      // already stopped (not discarded -- a discarded meeting shouldn't
+      // be reported as a real completed one), tell the backend now.
+      // Best-effort: this function's own docstring already says a
+      // failure here leaves the recording no worse off than before this
+      // existed.
       final meeting = await _db.meetingsDao.getById(meetingId);
-      if (meeting == null || meeting.status != MeetingStatus.recording) return;
+      if (meeting == null || meeting.status != MeetingStatus.recording) {
+        if (meeting?.status == MeetingStatus.completed) {
+          try {
+            await _uploadApi.completeMeeting(backendMeetingId: backendMeetingId);
+          } catch (_) {
+            // Best-effort -- see comment above.
+          }
+        }
+        return;
+      }
 
       final recordingId = _uuid.v4();
       final dir = await _recordingsDir();
@@ -243,6 +274,13 @@ class RecordingRepository {
         createdAt: DateTime.now(),
       ),
     );
+    // Without this, a chunk would sit queued for up to _tickInterval (15s)
+    // before ChunkUploadQueueProcessor's own periodic timer next fires --
+    // fine for a background safety net, much too slow for the live
+    // transcript view, which wants each chunk uploaded (and so
+    // transcribing) the moment it's ready. Fire-and-forget: any failure
+    // here is retried by that same periodic timer as before.
+    unawaited(_chunkUploadQueueProcessor.processQueueOnce());
   }
 
   Future<void> pause() => _recorder.pause();

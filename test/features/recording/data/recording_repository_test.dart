@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:meetmind/core/database/app_database.dart';
 import 'package:meetmind/core/database/tables.dart';
+import 'package:meetmind/core/sync/chunk_upload_queue_processor.dart';
 import 'package:meetmind/features/meetings/data/meetings_upload_api.dart';
 import 'package:meetmind/features/recording/data/audio_recorder_service.dart';
 import 'package:meetmind/features/recording/data/recording_repository.dart';
@@ -14,10 +15,13 @@ class MockAudioRecorderService extends Mock implements AudioRecorderService {}
 
 class MockMeetingsUploadApi extends Mock implements MeetingsUploadApi {}
 
+class MockChunkUploadQueueProcessor extends Mock implements ChunkUploadQueueProcessor {}
+
 void main() {
   late AppDatabase db;
   late MockAudioRecorderService recorder;
   late MockMeetingsUploadApi uploadApi;
+  late MockChunkUploadQueueProcessor chunkUploadQueueProcessor;
   late Directory tempDir;
   late RecordingRepository repository;
 
@@ -29,11 +33,14 @@ void main() {
     db = AppDatabase.forTesting(NativeDatabase.memory());
     recorder = MockAudioRecorderService();
     uploadApi = MockMeetingsUploadApi();
+    chunkUploadQueueProcessor = MockChunkUploadQueueProcessor();
+    when(() => chunkUploadQueueProcessor.processQueueOnce()).thenAnswer((_) async {});
     tempDir = await Directory.systemTemp.createTemp('meetmind_test_');
     repository = RecordingRepository(
       database: db,
       recorder: recorder,
       uploadApi: uploadApi,
+      chunkUploadQueueProcessor: chunkUploadQueueProcessor,
       recordingsDirResolver: () async => tempDir,
     );
 
@@ -259,6 +266,86 @@ void main() {
     expect(pending, hasLength(1));
   });
 
+  test(
+    'stopping before registration finishes still tells the backend the meeting is done',
+    () async {
+      // Regression test: registerMeeting/startStreamingUpload run
+      // unawaited in the background. If the user stops before they
+      // resolve, _tryEnableStreaming's "don't resurrect" check correctly
+      // skips creating a streaming session -- but the two calls above it
+      // already told the backend this meeting exists and has a streaming
+      // upload pending. Without telling the backend to complete it too,
+      // that meeting is stuck at status=recording forever, since nothing
+      // else (no chunk, no finalize-stream) will ever run for a
+      // streaming session that was never created.
+      final registerCompleter = Completer<String>();
+      when(
+        () => uploadApi.registerMeeting(
+          meetingId: any(named: 'meetingId'),
+          title: any(named: 'title'),
+          startedAt: any(named: 'startedAt'),
+        ),
+      ).thenAnswer((_) => registerCompleter.future);
+      when(
+        () => uploadApi.startStreamingUpload(
+          backendMeetingId: any(named: 'backendMeetingId'),
+          contentType: any(named: 'contentType'),
+        ),
+      ).thenAnswer((_) async => 'audio-1');
+      when(
+        () => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')),
+      ).thenAnswer((_) async {});
+      when(() => recorder.stop()).thenAnswer((_) async => null);
+
+      final active = await repository.startRecording('Standup');
+      // The registration call is still blocked on registerCompleter here
+      // -- this is the exact race: stop happens before it resolves.
+      await repository.stopAndEnqueue(meetingId: active.meetingId, elapsedMs: 200);
+
+      registerCompleter.complete('backend-meeting-1');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      verify(() => uploadApi.completeMeeting(backendMeetingId: 'backend-meeting-1')).called(1);
+      expect(await db.recordingsDao.getByMeetingId(active.meetingId), isNull);
+      final meeting = await db.meetingsDao.getById(active.meetingId);
+      expect(meeting!.status, MeetingStatus.completed);
+    },
+  );
+
+  test(
+    'discarding before registration finishes does not falsely report the meeting complete',
+    () async {
+      // A discarded meeting was never really "completed" -- telling the
+      // backend otherwise would surface a meeting the user explicitly
+      // threw away as a real one with no content.
+      final registerCompleter = Completer<String>();
+      when(
+        () => uploadApi.registerMeeting(
+          meetingId: any(named: 'meetingId'),
+          title: any(named: 'title'),
+          startedAt: any(named: 'startedAt'),
+        ),
+      ).thenAnswer((_) => registerCompleter.future);
+      when(
+        () => uploadApi.startStreamingUpload(
+          backendMeetingId: any(named: 'backendMeetingId'),
+          contentType: any(named: 'contentType'),
+        ),
+      ).thenAnswer((_) async => 'audio-1');
+      when(() => recorder.stop()).thenAnswer((_) async => null);
+
+      final active = await repository.startRecording('Standup');
+      await repository.discard(active.meetingId);
+
+      registerCompleter.complete('backend-meeting-1');
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      verifyNever(() => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')));
+      final meeting = await db.meetingsDao.getById(active.meetingId);
+      expect(meeting!.status, MeetingStatus.discarded);
+    },
+  );
+
   test('chunk rotation enqueues each finished chunk in order and keeps recording', () async {
     stubSuccessfulRegistration();
     final paths = <String>[];
@@ -273,6 +360,7 @@ void main() {
       database: db,
       recorder: recorder,
       uploadApi: uploadApi,
+      chunkUploadQueueProcessor: chunkUploadQueueProcessor,
       recordingsDirResolver: () async => tempDir,
       chunkRotationInterval: const Duration(milliseconds: 20),
     );
@@ -324,6 +412,7 @@ void main() {
       database: db,
       recorder: recorder,
       uploadApi: uploadApi,
+      chunkUploadQueueProcessor: chunkUploadQueueProcessor,
       recordingsDirResolver: () async => tempDir,
       chunkRotationInterval: const Duration(milliseconds: 20),
     );

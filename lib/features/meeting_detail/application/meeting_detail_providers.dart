@@ -9,36 +9,50 @@ import '../../voice_library/application/voice_library_providers.dart';
 import '../data/meeting_detail_api.dart';
 import '../domain/meeting_speaker.dart';
 import '../domain/meeting_summary.dart';
+import '../domain/meeting_translation.dart';
 import '../domain/transcript_segment.dart';
 
 final meetingDetailApiProvider = Provider<MeetingDetailApi>((ref) {
   return MeetingDetailApi(apiClient: ref.watch(apiClientProvider));
 });
 
-final transcriptProvider =
-    FutureProvider.autoDispose.family<List<TranscriptSegment>, String>((ref, meetingId) {
-  return ref.watch(meetingDetailApiProvider).getTranscript(meetingId);
-});
+final transcriptProvider = FutureProvider.autoDispose
+    .family<List<TranscriptSegment>, String>((ref, meetingId) {
+      return ref.watch(meetingDetailApiProvider).getTranscript(meetingId);
+    });
 
-final speakersProvider =
-    FutureProvider.autoDispose.family<List<MeetingSpeaker>, String>((ref, meetingId) {
-  return ref.watch(meetingDetailApiProvider).getSpeakers(meetingId);
-});
+final transcriptLanguageProvider = StateProvider.autoDispose
+    .family<String?, String>((ref, meetingId) => null);
+
+final transcriptTranslationProvider = FutureProvider.autoDispose
+    .family<MeetingTranslation, ({String meetingId, String language})>((
+      ref,
+      args,
+    ) {
+      return ref
+          .watch(meetingDetailApiProvider)
+          .translateMeeting(meetingId: args.meetingId, language: args.language);
+    });
+
+final speakersProvider = FutureProvider.autoDispose
+    .family<List<MeetingSpeaker>, String>((ref, meetingId) {
+      return ref.watch(meetingDetailApiProvider).getSpeakers(meetingId);
+    });
 
 /// The AI pipeline's own progress (queued/validating/.../completed/failed)
 /// for this recording's audio -- see MeetingDetailScreen.noSpeechDetected,
 /// which uses this to tell "still processing" apart from "finished, but
 /// found nothing to transcribe" instead of leaving every empty section
 /// sounding like it might just still be running.
-final processingStatusProvider =
-    FutureProvider.autoDispose.family<String?, String>((ref, audioId) {
-  return ref.watch(meetingDetailApiProvider).getProcessingStatus(audioId);
-});
+final processingStatusProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, audioId) {
+      return ref.watch(meetingDetailApiProvider).getProcessingStatus(audioId);
+    });
 
-final summaryProvider =
-    FutureProvider.autoDispose.family<MeetingSummary?, String>((ref, meetingId) {
-  return ref.watch(meetingDetailApiProvider).getSummary(meetingId);
-});
+final summaryProvider = FutureProvider.autoDispose
+    .family<MeetingSummary?, String>((ref, meetingId) {
+      return ref.watch(meetingDetailApiProvider).getSummary(meetingId);
+    });
 
 /// Pulls the meeting's current title down from the backend and writes it
 /// into the local row -- fire-and-forget from the screen's point of view,
@@ -46,17 +60,25 @@ final summaryProvider =
 /// write on its own. A no-op once the backend title has already landed
 /// locally (an idle meeting whose AI pipeline hasn't finished yet just
 /// gets the same "Untitled meeting" written back).
-final meetingTitleSyncProvider =
-    FutureProvider.autoDispose.family<void, ({String localMeetingId, String backendId})>(
-  (ref, ids) async {
-    final title = await ref.watch(meetingDetailApiProvider).getMeetingTitle(ids.backendId);
-    if (title.isEmpty) return;
-    await ref
-        .watch(appDatabaseProvider)
-        .meetingsDao
-        .updateMeeting(LocalMeetingsCompanion(id: Value(ids.localMeetingId), title: Value(title)));
-  },
-);
+final meetingTitleSyncProvider = FutureProvider.autoDispose
+    .family<void, ({String localMeetingId, String backendId})>((
+      ref,
+      ids,
+    ) async {
+      final title = await ref
+          .watch(meetingDetailApiProvider)
+          .getMeetingTitle(ids.backendId);
+      if (title.isEmpty) return;
+      await ref
+          .watch(appDatabaseProvider)
+          .meetingsDao
+          .updateMeeting(
+            LocalMeetingsCompanion(
+              id: Value(ids.localMeetingId),
+              title: Value(title),
+            ),
+          );
+    });
 
 class SpeakerEnrollmentController {
   SpeakerEnrollmentController(this._ref);
@@ -67,7 +89,9 @@ class SpeakerEnrollmentController {
     required String clusterLabel,
     required String name,
   }) async {
-    await _ref.read(meetingDetailApiProvider).enrollSpeaker(
+    await _ref
+        .read(meetingDetailApiProvider)
+        .enrollSpeaker(
           meetingId: meetingId,
           clusterLabel: clusterLabel,
           name: name,
@@ -83,9 +107,10 @@ class SpeakerEnrollmentController {
   }
 }
 
-final speakerEnrollmentControllerProvider = Provider<SpeakerEnrollmentController>((ref) {
-  return SpeakerEnrollmentController(ref);
-});
+final speakerEnrollmentControllerProvider =
+    Provider<SpeakerEnrollmentController>((ref) {
+      return SpeakerEnrollmentController(ref);
+    });
 
 /// Playback state for one meeting's audio. isLoading covers fetching the
 /// presigned URL *and* just_audio loading the stream; unavailable means
@@ -137,7 +162,9 @@ class PlaybackController extends StateNotifier<PlaybackState> {
 
   Future<void> _init() async {
     try {
-      final url = await _ref.read(meetingDetailApiProvider).getPlaybackUrl(_audioId);
+      final url = await _ref
+          .read(meetingDetailApiProvider)
+          .getPlaybackUrl(_audioId);
       if (url == null) {
         state = state.copyWith(isLoading: false, unavailable: true);
         return;
@@ -172,10 +199,10 @@ class PlaybackController extends StateNotifier<PlaybackState> {
   }
 }
 
-final playbackControllerProvider =
-    StateNotifierProvider.autoDispose.family<PlaybackController, PlaybackState, String>(
-  (ref, audioId) => PlaybackController(ref, audioId),
-);
+final playbackControllerProvider = StateNotifierProvider.autoDispose
+    .family<PlaybackController, PlaybackState, String>(
+      (ref, audioId) => PlaybackController(ref, audioId),
+    );
 
 /// Playback state for a speaker's voice-preview clip (see
 /// SpeakerSampleController). Unlike PlaybackState this fetches the sample
@@ -212,7 +239,7 @@ class SpeakerSampleState {
 
 class SpeakerSampleController extends StateNotifier<SpeakerSampleState> {
   SpeakerSampleController(this._ref, this._meetingId, this._clusterLabel)
-      : super(const SpeakerSampleState());
+    : super(const SpeakerSampleState());
 
   final Ref _ref;
   final String _meetingId;
@@ -235,7 +262,9 @@ class SpeakerSampleController extends StateNotifier<SpeakerSampleState> {
 
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final url = await _ref.read(meetingDetailApiProvider).getSpeakerSampleUrl(
+      final url = await _ref
+          .read(meetingDetailApiProvider)
+          .getSpeakerSampleUrl(
             meetingId: _meetingId,
             clusterLabel: _clusterLabel,
           );
@@ -269,6 +298,11 @@ class SpeakerSampleController extends StateNotifier<SpeakerSampleState> {
 }
 
 final speakerSampleControllerProvider = StateNotifierProvider.autoDispose
-    .family<SpeakerSampleController, SpeakerSampleState, ({String meetingId, String clusterLabel})>(
-  (ref, ids) => SpeakerSampleController(ref, ids.meetingId, ids.clusterLabel),
-);
+    .family<
+      SpeakerSampleController,
+      SpeakerSampleState,
+      ({String meetingId, String clusterLabel})
+    >(
+      (ref, ids) =>
+          SpeakerSampleController(ref, ids.meetingId, ids.clusterLabel),
+    );

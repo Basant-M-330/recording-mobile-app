@@ -6,6 +6,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/primary_button.dart';
 import '../../application/recording_providers.dart';
+import '../widgets/live_transcript_panel.dart';
 import '../widgets/waveform_bars.dart';
 
 class RecordingScreen extends ConsumerStatefulWidget {
@@ -108,7 +109,16 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen> {
                 ),
                 const SizedBox(height: AppSpacing.lg),
                 WaveformBars(amplitude: state.phase == RecordingPhase.recording ? state.amplitude : 0),
-                const Spacer(),
+                const SizedBox(height: AppSpacing.lg),
+                Expanded(
+                  child: LiveTranscriptPanel(
+                    segments: state.liveSegments,
+                    speakers: state.liveSpeakers,
+                    showSpeakerLabels: state.showSpeakerLabels,
+                    onToggleSpeakerLabels: controller.toggleSpeakerLabels,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.lg),
                 Row(
                   children: [
                     Expanded(

@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../core/network/api_client.dart';
 import '../domain/meeting_speaker.dart';
 import '../domain/meeting_summary.dart';
+import '../domain/meeting_translation.dart';
 import '../domain/transcript_segment.dart';
 
 /// Talks to the real Phase 4/5 `/meetings/{id}/...` and
@@ -61,6 +62,20 @@ class MeetingDetailApi {
       if (e.response?.statusCode == 404) return null;
       rethrow;
     }
+  }
+
+  /// Translates this meeting's title/summary/transcript into
+  /// [language] -- cached server-side, so re-requesting the same
+  /// (meeting, language) is cheap.
+  Future<MeetingTranslation> translateMeeting({
+    required String meetingId,
+    required String language,
+  }) async {
+    final response = await _dio.post(
+      '/meetings/$meetingId/translation',
+      data: {'language': language},
+    );
+    return MeetingTranslation.fromJson(response.data as Map<String, dynamic>);
   }
 
   Future<void> enrollSpeaker({

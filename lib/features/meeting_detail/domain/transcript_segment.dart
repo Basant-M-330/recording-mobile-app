@@ -6,6 +6,7 @@ class TranscriptSegment {
     required this.endMs,
     required this.text,
     required this.language,
+    required this.languageProbability,
   });
 
   final String id;
@@ -14,6 +15,9 @@ class TranscriptSegment {
   final int endMs;
   final String text;
   final String? language;
+  // faster-whisper's own confidence in `language`, 0-1. Null for
+  // segments transcribed before this was tracked.
+  final double? languageProbability;
 
   factory TranscriptSegment.fromJson(Map<String, dynamic> json) {
     return TranscriptSegment(
@@ -23,6 +27,7 @@ class TranscriptSegment {
       endMs: json['end_ms'] as int,
       text: json['text'] as String,
       language: json['language'] as String?,
+      languageProbability: (json['language_probability'] as num?)?.toDouble(),
     );
   }
 }

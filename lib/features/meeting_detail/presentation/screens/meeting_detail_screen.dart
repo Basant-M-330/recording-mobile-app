@@ -6,6 +6,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../shared/widgets/app_card.dart';
+import '../../../languages/application/languages_providers.dart';
+import '../../../languages/domain/language.dart';
 import '../../../meetings/application/meetings_providers.dart';
 import '../../application/meeting_detail_providers.dart';
 import '../../domain/meeting_speaker.dart';
@@ -164,11 +166,39 @@ class _SummarySection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final summaryAsync = ref.watch(summaryProvider(meetingId));
+    // Shares the Transcript section's language picker (same meetingId
+    // key) rather than a second control of its own -- one choice of
+    // "read in" language, honored by both, rather than two pickers that
+    // could disagree with each other.
+    final readLanguage = ref.watch(transcriptLanguageProvider(meetingId));
+    final translationAsync = readLanguage == null
+        ? null
+        : ref.watch(
+            transcriptTranslationProvider((meetingId: meetingId, language: readLanguage)),
+          );
+    final translation = translationAsync?.valueOrNull;
+    final languagesByCode = ref.watch(languagesByCodeProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _SectionHeading('Summary'),
+        if (readLanguage != null) ...[
+          Padding(
+            padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+            child: Text(
+              translationAsync!.isLoading
+                  ? 'Translating...'
+                  : translationAsync.hasError
+                      ? 'Could not translate: ${translationAsync.error}'
+                      : 'Translated to ${languagesByCode[readLanguage]?.name ?? readLanguage}',
+              style: TextStyle(
+                color: translationAsync.hasError ? AppColors.danger : AppColors.secondaryText,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
         summaryAsync.when(
           loading: () => const AppCard(
             child: SizedBox(
@@ -192,32 +222,42 @@ class _SummarySection extends ConsumerWidget {
                 ),
               );
             }
+            final overview = translation?.overview ?? summary.overview;
+            final decisions = translation?.decisions ?? summary.decisions;
+            final actionItems = translation?.actionItems ?? summary.actionItems;
             return AppCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(summary.overview, style: const TextStyle(color: AppColors.text)),
-                  if (summary.decisions.isNotEmpty) ...[
+                  if (translation != null && translation.title.isNotEmpty) ...[
+                    Text(
+                      translation.title,
+                      style: const TextStyle(color: AppColors.accent, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                  ],
+                  Text(overview, style: const TextStyle(color: AppColors.text)),
+                  if (decisions.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.md),
                     const Text(
                       'Decisions',
                       style: TextStyle(color: AppColors.secondaryText, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 4),
-                    for (final decision in summary.decisions)
+                    for (final decision in decisions)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text('• $decision', style: const TextStyle(color: AppColors.text)),
                       ),
                   ],
-                  if (summary.actionItems.isNotEmpty) ...[
+                  if (actionItems.isNotEmpty) ...[
                     const SizedBox(height: AppSpacing.md),
                     const Text(
                       'Action items',
                       style: TextStyle(color: AppColors.secondaryText, fontWeight: FontWeight.w600),
                     ),
                     const SizedBox(height: 4),
-                    for (final item in summary.actionItems)
+                    for (final item in actionItems)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Text('• $item', style: const TextStyle(color: AppColors.text)),
@@ -445,11 +485,34 @@ class _TranscriptSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final transcriptAsync = ref.watch(transcriptProvider(meetingId));
     final speakersAsync = ref.watch(speakersProvider(meetingId));
+    final languagesByCode = ref.watch(languagesByCodeProvider);
+    final readLanguage = ref.watch(transcriptLanguageProvider(meetingId));
+    final translationAsync = readLanguage == null
+        ? null
+        : ref.watch(
+            transcriptTranslationProvider((meetingId: meetingId, language: readLanguage)),
+          );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _SectionHeading('Transcript'),
+        _ReadLanguagePicker(meetingId: meetingId),
+        if (translationAsync != null) ...[
+          const SizedBox(height: AppSpacing.xs),
+          translationAsync.when(
+            loading: () => const Text(
+              'Translating...',
+              style: TextStyle(color: AppColors.secondaryText, fontSize: 12),
+            ),
+            error: (error, _) => Text(
+              'Could not translate: $error',
+              style: const TextStyle(color: AppColors.danger, fontSize: 12),
+            ),
+            data: (_) => const SizedBox.shrink(),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         transcriptAsync.when(
           loading: () => const AppCard(
             child: SizedBox(
@@ -496,15 +559,30 @@ class _TranscriptSection extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                speakersById[segment.speakerId]?.displayName ?? 'Unknown speaker',
-                                style: const TextStyle(
-                                  color: AppColors.accent,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              Row(
+                                children: [
+                                  Text(
+                                    speakersById[segment.speakerId]?.displayName ?? 'Unknown speaker',
+                                    style: const TextStyle(
+                                      color: AppColors.accent,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  if (segment.language != null) ...[
+                                    const SizedBox(width: AppSpacing.xs),
+                                    _LanguageBadge(
+                                      language: languagesByCode[segment.language],
+                                      rawCode: segment.language!,
+                                    ),
+                                  ],
+                                ],
                               ),
-                              Text(segment.text, style: const TextStyle(color: AppColors.text)),
+                              Text(
+                                translationAsync?.valueOrNull?.segmentTextById[segment.id] ??
+                                    segment.text,
+                                style: const TextStyle(color: AppColors.text),
+                              ),
                             ],
                           ),
                         ),
@@ -517,6 +595,89 @@ class _TranscriptSection extends ConsumerWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+/// Lets the user pick which language to *read* this transcript in,
+/// independent of what was actually spoken -- translation happens
+/// on-demand (see transcriptTranslationProvider) only once a language
+/// other than "Original" is picked, and the backend caches the result
+/// per (meeting, language).
+class _ReadLanguagePicker extends ConsumerWidget {
+  const _ReadLanguagePicker({required this.meetingId});
+  final String meetingId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final registryAsync = ref.watch(languageRegistryProvider);
+    final selected = ref.watch(transcriptLanguageProvider(meetingId));
+    final registry = registryAsync.valueOrNull ?? const <Language>[];
+    final sorted = [...registry]..sort((a, b) => a.name.compareTo(b.name));
+
+    return Row(
+      children: [
+        const Text(
+          'Read in:',
+          style: TextStyle(color: AppColors.secondaryText, fontSize: 12),
+        ),
+        const SizedBox(width: AppSpacing.xs),
+        DropdownButton<String?>(
+          value: selected,
+          isDense: true,
+          dropdownColor: AppColors.elevatedSurface,
+          underline: const SizedBox.shrink(),
+          style: const TextStyle(color: AppColors.text, fontSize: 12),
+          items: [
+            const DropdownMenuItem<String?>(
+              value: null,
+              child: Text('Original (as recorded)'),
+            ),
+            for (final language in sorted)
+              DropdownMenuItem<String?>(
+                value: language.code,
+                child: Text(language.name),
+              ),
+          ],
+          onChanged: registryAsync.isLoading
+              ? null
+              : (code) => ref.read(transcriptLanguageProvider(meetingId).notifier).state = code,
+        ),
+      ],
+    );
+  }
+}
+
+/// This segment's detected language, shown next to the speaker label so
+/// a meeting that switches languages mid-recording (faster-whisper
+/// detects per chunk, not per meeting) is visible rather than hidden.
+/// `language` is null until the registry (GET /languages) has loaded or
+/// if the code isn't in it -- falls back to the raw code either way
+/// rather than hiding the information.
+class _LanguageBadge extends StatelessWidget {
+  const _LanguageBadge({required this.language, required this.rawCode});
+
+  final Language? language;
+  final String rawCode;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = language?.name ?? rawCode;
+    final isExperimental = language?.isExperimental ?? false;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+      decoration: BoxDecoration(
+        color: AppColors.elevatedSurface,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        isExperimental ? '$label · experimental' : label,
+        style: TextStyle(
+          color: isExperimental ? AppColors.warning : AppColors.secondaryText,
+          fontSize: 10,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
     );
   }
 }

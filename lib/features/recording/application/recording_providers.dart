@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/database_providers.dart';
 import '../../../core/sync/sync_providers.dart';
+import '../../meeting_detail/application/meeting_detail_providers.dart';
+import '../../meeting_detail/domain/meeting_speaker.dart';
+import '../../meeting_detail/domain/transcript_segment.dart';
 import '../data/audio_recorder_service.dart';
 import '../data/recording_repository.dart';
 
@@ -19,6 +22,7 @@ final recordingRepositoryProvider = Provider<RecordingRepository>((ref) {
     database: ref.watch(appDatabaseProvider),
     recorder: ref.watch(audioRecorderServiceProvider),
     uploadApi: ref.watch(meetingsUploadApiProvider),
+    chunkUploadQueueProcessor: ref.watch(chunkUploadQueueProcessorProvider),
   );
 });
 
@@ -33,6 +37,9 @@ class RecordingSessionState {
     this.amplitude = 0,
     this.errorMessage,
     this.pausedByInterruption = false,
+    this.liveSegments = const [],
+    this.liveSpeakers = const [],
+    this.showSpeakerLabels = true,
   });
 
   final RecordingPhase phase;
@@ -42,6 +49,14 @@ class RecordingSessionState {
   final double amplitude; // normalized 0..1
   final String? errorMessage;
   final bool pausedByInterruption;
+  // The transcript so far, polled from the backend while recording is
+  // still in progress -- see RecordingController._pollLiveTranscript.
+  // Text for a segment lands here roughly one chunk after it was spoken;
+  // its speaker in liveSpeakers lands a little later still, once
+  // diarize_chunk (one step behind transcription server-side) catches up.
+  final List<TranscriptSegment> liveSegments;
+  final List<MeetingSpeaker> liveSpeakers;
+  final bool showSpeakerLabels;
 
   RecordingSessionState copyWith({
     RecordingPhase? phase,
@@ -51,6 +66,9 @@ class RecordingSessionState {
     double? amplitude,
     String? errorMessage,
     bool? pausedByInterruption,
+    List<TranscriptSegment>? liveSegments,
+    List<MeetingSpeaker>? liveSpeakers,
+    bool? showSpeakerLabels,
   }) {
     return RecordingSessionState(
       phase: phase ?? this.phase,
@@ -60,6 +78,9 @@ class RecordingSessionState {
       amplitude: amplitude ?? this.amplitude,
       errorMessage: errorMessage,
       pausedByInterruption: pausedByInterruption ?? this.pausedByInterruption,
+      liveSegments: liveSegments ?? this.liveSegments,
+      liveSpeakers: liveSpeakers ?? this.liveSpeakers,
+      showSpeakerLabels: showSpeakerLabels ?? this.showSpeakerLabels,
     );
   }
 }
@@ -79,8 +100,10 @@ class RecordingController extends StateNotifier<RecordingSessionState> {
   final Ref _ref;
   Timer? _ticker;
   Timer? _heartbeatTimer;
+  Timer? _liveTranscriptTimer;
   StreamSubscription<double>? _amplitudeSub;
   StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
+  bool _pollInFlight = false;
 
   RecordingRepository get _repository => _ref.read(recordingRepositoryProvider);
   AudioRecorderService get _recorder => _ref.read(audioRecorderServiceProvider);
@@ -96,6 +119,7 @@ class RecordingController extends StateNotifier<RecordingSessionState> {
       );
       _startTicker();
       _startHeartbeat();
+      _startLiveTranscriptPolling();
       _subscribeToAmplitude();
       _subscribeToInterruptions();
     } on RecordingPermissionDenied {
@@ -139,9 +163,45 @@ class RecordingController extends StateNotifier<RecordingSessionState> {
   Future<void> _reset() async {
     _ticker?.cancel();
     _heartbeatTimer?.cancel();
+    _liveTranscriptTimer?.cancel();
     await _amplitudeSub?.cancel();
     await _interruptionSub?.cancel();
     state = const RecordingSessionState();
+  }
+
+  void toggleSpeakerLabels() {
+    state = state.copyWith(showSpeakerLabels: !state.showSpeakerLabels);
+  }
+
+  void _startLiveTranscriptPolling() {
+    _liveTranscriptTimer?.cancel();
+    _liveTranscriptTimer = Timer.periodic(const Duration(seconds: 4), (_) => _pollLiveTranscript());
+  }
+
+  /// Polls the backend for this meeting's transcript/speakers so far,
+  /// while recording is still in progress. Silently no-ops (not surfaced
+  /// as an error) on any failure -- this is a best-effort live preview;
+  /// the real transcript is safe either way and will show correctly once
+  /// recording stops and the meeting detail screen loads it properly.
+  Future<void> _pollLiveTranscript() async {
+    final meetingId = state.meetingId;
+    if (meetingId == null || _pollInFlight) return;
+    _pollInFlight = true;
+    try {
+      final local = await _ref.read(appDatabaseProvider).meetingsDao.getById(meetingId);
+      final backendId = local?.backendId;
+      if (backendId == null) return; // not registered with the backend yet
+
+      final api = _ref.read(meetingDetailApiProvider);
+      final segments = await api.getTranscript(backendId);
+      final speakers = await api.getSpeakers(backendId);
+      if (state.meetingId != meetingId) return; // stopped/discarded mid-poll
+      state = state.copyWith(liveSegments: segments, liveSpeakers: speakers);
+    } catch (_) {
+      // Best-effort -- see docstring above.
+    } finally {
+      _pollInFlight = false;
+    }
   }
 
   void _startTicker() {
@@ -185,6 +245,7 @@ class RecordingController extends StateNotifier<RecordingSessionState> {
   void dispose() {
     _ticker?.cancel();
     _heartbeatTimer?.cancel();
+    _liveTranscriptTimer?.cancel();
     _amplitudeSub?.cancel();
     _interruptionSub?.cancel();
     super.dispose();
