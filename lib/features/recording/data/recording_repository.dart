@@ -162,15 +162,24 @@ class RecordingRepository {
       // be enqueued for a streaming session that's never created (see
       // MeetingsUploadApi.completeMeeting's docstring). If the user
       // already stopped (not discarded -- a discarded meeting shouldn't
-      // be reported as a real completed one), tell the backend now.
-      // Best-effort: this function's own docstring already says a
-      // failure here leaves the recording no worse off than before this
-      // existed.
+      // be reported as a real completed one), tell the backend now. If
+      // the user discarded instead, while this very call was registering
+      // the meeting, discard() itself had no backendId yet to delete with
+      // -- it's this call's job to clean up the backend meeting it just
+      // created. Both best-effort: this function's own docstring already
+      // says a failure here leaves the recording no worse off than before
+      // this existed.
       final meeting = await _db.meetingsDao.getById(meetingId);
       if (meeting == null || meeting.status != MeetingStatus.recording) {
         if (meeting?.status == MeetingStatus.completed) {
           try {
             await _uploadApi.completeMeeting(backendMeetingId: backendMeetingId);
+          } catch (_) {
+            // Best-effort -- see comment above.
+          }
+        } else if (meeting?.status == MeetingStatus.discarded) {
+          try {
+            await _uploadApi.deleteMeeting(backendMeetingId: backendMeetingId);
           } catch (_) {
             // Best-effort -- see comment above.
           }
@@ -393,9 +402,15 @@ class RecordingRepository {
   /// Discards an in-progress recording: stops capture, deletes any
   /// partial/queued chunk files (and their DB rows, so the chunk processor
   /// never tries to upload a discarded meeting's leftovers), and marks the
-  /// meeting discarded rather than completed.
+  /// meeting discarded rather than completed. If streaming had already
+  /// registered this meeting with the backend, also tells the backend to
+  /// delete it -- otherwise that server-side row (and its chunks/storage)
+  /// would linger forever, still polled every 5s by any open detail screen,
+  /// with nothing ever marking it done (see _tryEnableStreaming, which
+  /// handles the reverse race: registration finishing after this call).
   Future<void> discard(String meetingId) async {
     final session = _streaming.remove(meetingId);
+    final meeting = await _db.meetingsDao.getById(meetingId);
 
     String? filePath;
     try {
@@ -429,6 +444,15 @@ class RecordingRepository {
       ),
     );
     await _db.recordingRecoveryDao.clear(meetingId);
+
+    final backendId = meeting?.backendId;
+    if (backendId != null) {
+      try {
+        await _uploadApi.deleteMeeting(backendMeetingId: backendId);
+      } catch (_) {
+        // Best-effort -- see this method's docstring.
+      }
+    }
   }
 
   /// Called once at app startup. Any heartbeat row still present means the

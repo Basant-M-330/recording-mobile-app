@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/database/database_providers.dart';
+import '../../../core/database/tables.dart' show MeetingStatus;
 
 /// The locally stored meeting row, keyed by its client-generated id --
 /// null while the lookup is running or if no such meeting exists. Reactive,
@@ -20,6 +21,19 @@ final localRecordingForMeetingProvider =
 
 final recentMeetingsProvider = StreamProvider.autoDispose((ref) {
   return ref.watch(appDatabaseProvider).meetingsDao.watchAll();
+});
+
+/// [recentMeetingsProvider] filtered down to meetings the dashboard should
+/// actually show -- a discarded recording is kept (not deleted) locally so
+/// the meeting history screen can still list and label it, but it has no
+/// real content and shouldn't appear, unlabeled, among the dashboard's
+/// "Recent meetings".
+final dashboardRecentMeetingsProvider = StreamProvider.autoDispose((ref) {
+  return ref
+      .watch(appDatabaseProvider)
+      .meetingsDao
+      .watchAll()
+      .map((meetings) => meetings.where((m) => m.status != MeetingStatus.discarded).toList());
 });
 
 final completedMeetingsCountProvider = StreamProvider.autoDispose((ref) {

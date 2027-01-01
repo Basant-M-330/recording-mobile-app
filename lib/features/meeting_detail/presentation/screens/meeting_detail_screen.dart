@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +13,17 @@ import '../../../meetings/application/meetings_providers.dart';
 import '../../application/meeting_detail_providers.dart';
 import '../../domain/meeting_speaker.dart';
 import '../widgets/playback_bar.dart';
+
+/// A 429 from the backend's rate limiter is routine under normal polling
+/// load (several endpoints polled every few seconds), not a real failure --
+/// shown as a brief, friendly message instead of the raw DioException text
+/// the other error branches fall back to.
+String _describeLoadError(String what, Object error) {
+  if (error is DioException && error.response?.statusCode == 429) {
+    return 'Still syncing -- retrying shortly...';
+  }
+  return 'Could not load $what: $error';
+}
 
 /// Shows everything Phase 4's AI pipeline produced for one meeting:
 /// playback, summary, speakers (with enrollment), and the transcript.
@@ -207,7 +219,7 @@ class _SummarySection extends ConsumerWidget {
             ),
           ),
           error: (error, _) => AppCard(
-            child: Text('Could not load summary: $error', style: const TextStyle(color: AppColors.danger)),
+            child: Text(_describeLoadError('summary', error), style: const TextStyle(color: AppColors.danger)),
           ),
           data: (summary) {
             if (summary == null) {
@@ -369,7 +381,7 @@ class _SpeakersSectionState extends ConsumerState<_SpeakersSection> {
             ),
           ),
           error: (error, _) => AppCard(
-            child: Text('Could not load speakers: $error', style: const TextStyle(color: AppColors.danger)),
+            child: Text(_describeLoadError('speakers', error), style: const TextStyle(color: AppColors.danger)),
           ),
           data: (speakers) {
             if (speakers.isEmpty) {
@@ -521,7 +533,7 @@ class _TranscriptSection extends ConsumerWidget {
             ),
           ),
           error: (error, _) => AppCard(
-            child: Text('Could not load transcript: $error', style: const TextStyle(color: AppColors.danger)),
+            child: Text(_describeLoadError('transcript', error), style: const TextStyle(color: AppColors.danger)),
           ),
           data: (segments) {
             if (segments.isEmpty) {

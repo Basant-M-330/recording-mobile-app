@@ -31,7 +31,7 @@ class DashboardScreen extends ConsumerWidget {
     final meetingsCount = ref.watch(completedMeetingsCountProvider).valueOrNull ?? 0;
     final totalMs = ref.watch(totalRecordedMsProvider).valueOrNull ?? 0;
     final pendingUploads = ref.watch(pendingUploadsCountProvider).valueOrNull ?? 0;
-    final recentMeetings = ref.watch(recentMeetingsProvider).valueOrNull ?? const [];
+    final recentMeetings = ref.watch(dashboardRecentMeetingsProvider).valueOrNull ?? const [];
     final savedVoices = ref.watch(voiceProfilesProvider).valueOrNull?.length ?? 0;
 
     return Scaffold(

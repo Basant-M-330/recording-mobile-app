@@ -112,6 +112,20 @@ class MeetingsUploadApi {
   Future<void> completeMeeting({required String backendMeetingId}) async {
     await _dio.post('/meetings/$backendMeetingId/complete');
   }
+
+  /// Called when a streaming-enabled recording is discarded, so the
+  /// already-registered backend meeting (and its uploaded chunks/storage)
+  /// don't linger forever with nothing ever telling the backend it's gone.
+  /// A 404 means it's already gone (e.g. a retried call) -- treated as
+  /// success.
+  Future<void> deleteMeeting({required String backendMeetingId}) async {
+    try {
+      await _dio.delete('/meetings/$backendMeetingId');
+    } on DioException catch (e) {
+      if (e.response?.statusCode == 404) return;
+      rethrow;
+    }
+  }
 }
 
 /// Thrown by [MeetingsUploadApi.finalizeStream] when the backend reports

@@ -313,11 +313,16 @@ void main() {
   );
 
   test(
-    'discarding before registration finishes does not falsely report the meeting complete',
+    'discarding before registration finishes does not falsely report the meeting complete, '
+    'and deletes the backend meeting once registration does finish',
     () async {
       // A discarded meeting was never really "completed" -- telling the
       // backend otherwise would surface a meeting the user explicitly
-      // threw away as a real one with no content.
+      // threw away as a real one with no content. But registerMeeting
+      // already told the backend this meeting exists by the time it
+      // resolves -- leaving that row behind forever (see
+      // _tryEnableStreaming's own comment) is the ghost-meeting regression
+      // this covers: it must still be deleted once registration catches up.
       final registerCompleter = Completer<String>();
       when(
         () => uploadApi.registerMeeting(
@@ -332,6 +337,9 @@ void main() {
           contentType: any(named: 'contentType'),
         ),
       ).thenAnswer((_) async => 'audio-1');
+      when(
+        () => uploadApi.deleteMeeting(backendMeetingId: any(named: 'backendMeetingId')),
+      ).thenAnswer((_) async {});
       when(() => recorder.stop()).thenAnswer((_) async => null);
 
       final active = await repository.startRecording('Standup');
@@ -341,6 +349,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       verifyNever(() => uploadApi.completeMeeting(backendMeetingId: any(named: 'backendMeetingId')));
+      verify(() => uploadApi.deleteMeeting(backendMeetingId: 'backend-meeting-1')).called(1);
       final meeting = await db.meetingsDao.getById(active.meetingId);
       expect(meeting!.status, MeetingStatus.discarded);
     },
@@ -429,25 +438,33 @@ void main() {
     expect(indices, List<int>.generate(indices.length, (i) => i));
   });
 
-  test('discard during a streaming recording deletes the in-flight chunk file and any queued rows', () async {
-    stubSuccessfulRegistration();
-    String? currentPath;
-    when(() => recorder.start(filePath: any(named: 'filePath'))).thenAnswer((invocation) async {
-      currentPath = invocation.namedArguments[#filePath] as String;
-      File(currentPath!).writeAsBytesSync([1, 2, 3]);
-    });
-    when(() => recorder.stop()).thenAnswer((_) async => currentPath);
+  test(
+    'discard during a streaming recording deletes the in-flight chunk file, queued rows, '
+    'and the already-registered backend meeting',
+    () async {
+      stubSuccessfulRegistration();
+      when(
+        () => uploadApi.deleteMeeting(backendMeetingId: any(named: 'backendMeetingId')),
+      ).thenAnswer((_) async {});
+      String? currentPath;
+      when(() => recorder.start(filePath: any(named: 'filePath'))).thenAnswer((invocation) async {
+        currentPath = invocation.namedArguments[#filePath] as String;
+        File(currentPath!).writeAsBytesSync([1, 2, 3]);
+      });
+      when(() => recorder.stop()).thenAnswer((_) async => currentPath);
 
-    final active = await repository.startRecording('Standup');
-    final recording = await waitForStreamingRecording(active.meetingId);
+      final active = await repository.startRecording('Standup');
+      final recording = await waitForStreamingRecording(active.meetingId);
 
-    await repository.discard(active.meetingId);
+      await repository.discard(active.meetingId);
 
-    final meeting = await db.meetingsDao.getById(active.meetingId);
-    expect(meeting!.status, MeetingStatus.discarded);
-    expect(await File(currentPath!).exists(), isFalse);
-    expect(await db.audioChunksDao.listForRecording(recording.id), isEmpty);
-  });
+      final meeting = await db.meetingsDao.getById(active.meetingId);
+      expect(meeting!.status, MeetingStatus.discarded);
+      expect(await File(currentPath!).exists(), isFalse);
+      expect(await db.audioChunksDao.listForRecording(recording.id), isEmpty);
+      verify(() => uploadApi.deleteMeeting(backendMeetingId: 'backend-meeting-1')).called(1);
+    },
+  );
 
   test('recoverOrphanedRecordings enqueues a streaming recording\'s in-flight chunk', () async {
     const meetingId = 'orphan-stream-1';
